@@ -59,7 +59,7 @@
 | **ADSP 传感器** | `lsm6dso` 加速度 / `stk3bcx` 光感 / `qmc6308` 磁力计 | ✅ 正常 | 补丁版 `hexagonrpcd` + `iio-sensor-proxy`；状态栏小组件集成旋转锁、平滑自动亮度与环境键盘背光 |
 | **USB-C / 视频输出** | QMP PHY + WCD9395 USBSS | ✅ 正常 | USB3、USB 调试网卡（`172.16.42.1`）、`ttyGS0` 串口、DP0 AltMode |
 | **视频硬解 / 编码** | Qualcomm Iris VPU 3.3 (2-pipe) | ✅ 正常 | V4L2 M2M + `qcom-va-driver` VA-API 零拷贝（4K60 H.264/HEVC 8&10-bit/VP9/AV1 ~135–198 FPS，1080p60 硬编 ~345 FPS） |
-| **电池 / 供电** | `qcom-battmgr` / PMIC GLINK | ✅ 正常 | 电量计、USB/无线电源状态、已修充电电流符号（KDE 充电图标正常）；自动解锁**小米原厂 67W `PD_PPS` + 双电荷泵快充**（`apdo_max=67W`、`icl=6.10A`，亮屏实测 **28%→100% 耗时 58 分钟** / `Full` 62.9 分钟，峰值电池净充 **`+33.46W`**，全程电池最高仅 **`37.2°C`**，非小米头自动回落 24W 标准 PD） |
+| **电池 / 供电** | `qcom-battmgr` / PMIC GLINK | ✅ 正常 | 电量计、USB/无线电源状态、已修充电电流符号（KDE 充电图标正常）；自动解锁**小米原厂 67W `PD_PPS` + 双电荷泵快充**（`apdo_max=67W`、`icl=6.10A`，亮屏实测 **28%→100% 耗时 58 分钟** / `Full` 62.9 分钟，低电量峰值净充 **`+35.92W`** / `9.10A`，全程电池最高仅 **`37.2°C`**，非小米头自动回落 24W 标准 PD）；已实测**空电自动关机 → 红灯预充 → ABL 慢充抬压 → 自动开机进 Linux 并秒握 67W 快充**无损恢复 |
 | **前置摄像头 / 指纹 / 马达** | 32MP 前摄（疑似 `OV32D`）等 | ⏳ 未适配 | 前摄暂缺主线 V4L2 驱动，指纹/马达暂未点亮 |
 | **红外遥控** | — | ⏳ 未适配 | 不是真有人用平板红外遥控吗 😂 |
 
@@ -73,7 +73,7 @@
 - [x] **S3 深睡蓝牙唤醒卡顿修复**：已移除竞态轮询并加 `flock` 串行化，实测 `rtcwake -m mem` 瞬时冻结/唤醒零卡顿。
 - [ ] **USB Gadget 永久切 CDC-ECM & Host 一键切换**：已验证 `ecm.usb0`（~25 MB/s 零错包）彻底解决 macOS USB-NCM 大流量卡死，后续将 `dualboot/build_phase3_initramfs.sh` 默认切换为 `ecm.usb0` 并提供桌面 Host/Gadget 一键切换。
 - [x] **原厂充电器充电功率测试**：已实测小米原厂 67W 充电器在主线 Linux 下握手标准 USB-PD `9V / 1.5A`（USB 输入峰值 `12.4W`，亮屏电池净充 `~5.8W`，电池温升温和 `27.6→29.0°C`；未启用小米私有 PPS 电荷泵快充）。
-- [x] **突破 12W PD 限流 / 小米 67W 满血快充适配**：通过 PMIC GLINK 自动下发原厂双电芯认证（`XM_PROP_AUTHENTIC` / `SLAVE_AUTHENTIC`）+ 小米 UVDM 认证（`XM_PROP_VDM_CMD_VERIFIED (0x19)` + `pd_verified (0x1f)`），已成功在主线 Linux 下点亮**小米原厂 67W `PD_PPS`（`11V/6.1A` APDO + 双 SMB1393 2:1 电荷泵均流）**；亮屏开机实测 **28% → 100% 用时 58 分钟**（`Full` 停充 `62.9 min`，28%→80% 仅 `39.2 min`），峰值电池净充 **`+33.46W`**（`8.22A @ 4.07V`），40%–80% 稳态均值 `~24W` / 峰值 `~29W`，全程电池最高仅 **`37.2°C`**；非小米普通 PD 头自动通过 `input_suspend` 脉冲解锁满血 `9V/3A`（`~24W`）；同时修复了 `BATT_CURR_NOW` 符号反置导致的 KDE 电池充电图标异常。
+- [x] **突破 12W PD 限流 / 小米 67W 满血快充与空电冷启验证**：通过 PMIC GLINK 自动下发原厂双电芯认证（`XM_PROP_AUTHENTIC` / `SLAVE_AUTHENTIC`）+ 小米 UVDM 认证（`XM_PROP_VDM_CMD_VERIFIED (0x19)` + `pd_verified (0x1f)`），已成功在主线 Linux 下点亮**小米原厂 67W `PD_PPS`（`11V/6.1A` APDO + 双 SMB1393 2:1 电荷泵均流）**；亮屏开机实测 **28% → 100% 用时 58 分钟**（`Full` 停充 `62.9 min`，28%→80% 仅 `39.2 min`），5% 低电量峰值电池净充 **`+35.92W`**（`9.10A @ 3.95V`），40%–80% 稳态均值 `~24W` / 峰值 `~29W`，全程电池最高仅 **`37.2°C`**；并已通过**空电自动关机 → 红灯硬件预充（~2 min）→ ABL 慢充抬压（~7–8 min）→ 自动开机进入 Slot B 主线 Linux 并 10 秒内恢复 67W `PD_PPS` 快充**全链路无损验证；非小米普通 PD 头自动通过 `input_suspend` 脉冲解锁满血 `9V/3A`（`~24W`）；同时修复了 `BATT_CURR_NOW` 符号反置导致的 KDE 电池充电图标异常。
 - [x] **高负载温控与内存防 OOM 优化**：在 DTS 中为 `cpu0`–`cpu7` 补齐 `#cooling-cells = <2>` 及三簇被动温控降频策略（`75°C / 78°C / 78°C` 绑定 `cpufreq-cpu0/3/7`），内核内置 `CONFIG_ZRAM` + `zstd` 压缩后端，用户态默认配置 6 GiB ZRAM 防止编译/全量单测 OOM。
 - [ ] **深度休眠（`deep`）续航调优**：已实测省电模式息屏 9 小时掉电约 10%，后续继续排查并消除 UFS `hibern8 exit failed` 告警。
 - [ ] **平板模式（键盘 360° 反折防误触）**：接入背部霍尔传感器在反折状态下自动禁用键鼠输入。
