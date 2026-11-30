@@ -23,7 +23,7 @@
 
 ## ✨ Highlights
 
-- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **32 self-contained patches** ([`kernel/patches/0001`–`0032`](kernel/patches/)) rather than a downstream Android kernel fork.
+- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **33 self-contained patches** ([`kernel/patches/0001`–`0033`](kernel/patches/)) rather than a downstream Android kernel fork.
 - **Non-Destructive A/B Dual-Boot + One-Tap Switching**:
   - Modern Android tablets ship with two independent A/B boot slots (originally designed for seamless OTA updates). This setup leaves **stock HyperOS 100% untouched on Slot A** as a permanent fallback, while running **Arch Linux ARM + KDE Plasma 6** from **Slot B** and a dedicated `80 GiB` partition.
   - **HyperOS → Linux**: Tap the Quick Settings Tile (**切换 Arch Linux**) to cold-boot straight into desktop Linux.
@@ -105,7 +105,7 @@ For complete step-by-step instructions covering firmware extraction, mainline ke
 │   ├── images/                           # Documentation screenshots
 │   └── device-info/                      # Stock 6.1 kernel config reference
 ├── kernel/                               # Mainline Linux 7.4-rc3 kernel build & patch series
-│   ├── patches/                          # 32 mainline Linux 7.4-rc3 patches (0001..0032)
+│   ├── patches/                          # 33 mainline Linux 7.4-rc3 patches (0001..0033)
 │   ├── Dockerfile                        # Native ARM64 GCC build container
 │   ├── build_kernel.sh                   # Kernel build helper
 │   ├── build_initramfs.sh                # Minimal initramfs builder

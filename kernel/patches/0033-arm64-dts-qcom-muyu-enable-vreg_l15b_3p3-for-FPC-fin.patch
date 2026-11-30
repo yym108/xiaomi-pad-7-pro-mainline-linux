@@ -1,0 +1,33 @@
+From 42c1d4538d566d8f593d3e85deacc247d432f265 Mon Sep 17 00:00:00 2001
+From: yym <183073514+yym108@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 23:54:42 +0800
+Subject: [PATCH] arm64: dts: qcom: muyu: enable vreg_l15b_3p3 for FPC
+ fingerprint sensor
+
+---
+ arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+index ca2f89a8f..82d724406 100644
+--- a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
++++ b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+@@ -1410,6 +1410,15 @@ vreg_l12b: ldo12 {
+ 					regulator-always-on;
+ 				};
+ 
++				vreg_l15b_3p3: ldo15 {
++					regulator-name = "vreg_l15b_3p3";
++					regulator-min-microvolt = <3296000>;
++					regulator-max-microvolt = <3304000>;
++					regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++					regulator-boot-on;
++					regulator-always-on;
++				};
++
+ 				vreg_l17b_3p0: ldo17 {
+ 					regulator-name = "vreg_l17b_3p0";
+ 					regulator-min-microvolt = <2704000>;
+-- 
+2.54.0 (Apple Git-157)
+

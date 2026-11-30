@@ -23,7 +23,7 @@
 
 ## ✨ 项目亮点
 
-- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **32 个清晰独立的补丁**（[`kernel/patches/0001`–`0032`](kernel/patches/)），便于后续跟进新版本内核。
+- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **33 个清晰独立的补丁**（[`kernel/patches/0001`–`0033`](kernel/patches/)），便于后续跟进新版本内核。
 - **不破坏原厂系统的无损双系统 + 一键双向切换**：
   - 小米平板 7 Pro 硬件自带 A/B 两套独立的启动分区（原本用于系统无缝 OTA 更新）。本方案把原厂 **HyperOS 完整留在主槽位（Slot A）不动**，把 **Arch Linux ARM + KDE Plasma 6** 装在副槽位（Slot B）以及独立的 `80 GiB` 分区里，两套系统互不干扰，随时有原厂系统兜底。
   - **HyperOS → Linux**：下拉控制中心点击快捷磁贴「切换 Arch Linux」，直接重启冷启动进入桌面 Linux。
@@ -105,7 +105,7 @@
 │   ├── images/                           # 文档展示截图
 │   └── device-info/                      # 原厂 6.1 内核配置参考
 ├── kernel/                               # 主线 Linux 7.4-rc3 内核构建与补丁集
-│   ├── patches/                          # 32 个主线 Linux 7.4-rc3 补丁 (0001..0032)
+│   ├── patches/                          # 33 个主线 Linux 7.4-rc3 补丁 (0001..0033)
 │   ├── Dockerfile                        # 原生 ARM64 GCC 内核编译容器
 │   ├── build_kernel.sh                   # 内核构建脚本
 │   ├── build_initramfs.sh                # 最小 initramfs 构建脚本
