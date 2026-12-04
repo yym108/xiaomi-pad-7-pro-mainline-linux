@@ -1,0 +1,13 @@
+[Unit]
+Description=Xiaomi Pad 7 Pro FPC Fingerprint Authentication Daemon (muyu-fprintd)
+After=dbus.service
+
+[Service]
+Type=dbus
+BusName=net.reactivated.Fprint
+ExecStart=/usr/local/bin/muyu-fprintd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

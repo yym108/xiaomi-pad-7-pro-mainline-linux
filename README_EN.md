@@ -60,7 +60,8 @@
 | **USB-C / DisplayPort** | QMP PHY + WCD9395 USBSS | ✅ Working | USB3, USB gadget networking (`172.16.42.1`), `ttyGS0` serial, DP0 AltMode |
 | **Video Decode/Encode** | Qualcomm Iris VPU 3.3 (2-pipe) | ✅ Working | V4L2 M2M + `qcom-va-driver` zero-copy VA-API (4K60 H.264/HEVC 8&10-bit/VP9/AV1 ~135–198 FPS, 1080p60 encode ~345 FPS) |
 | **Battery / Power** | `qcom-battmgr` / PMIC GLINK | ✅ Working | Fuel gauge, USB/wireless telemetry, fixed `current_now` sign (KDE charging icon works); auto-unlocks **Xiaomi 67W `PD_PPS` + dual 2:1 charge pumps** (`apdo_max=67W`, `icl=6.10A`, screen-on benchmark **28%→100% in 58 min** / `Full` 62.9 min, low-SOC peak net **`+35.92W`** / `9.10A`, max battery temp **`37.2°C`**), with 24W standard PD fallback; verified safe **0% empty-battery shutdown → red LED pre-charge → ABL slow-charge → auto-boot Slot B Linux & 67W fast charge** recovery |
-| **Front Camera / Fingerprint / Haptics** | 32MP Front (likely `OV32D`), etc. | ⏳ Not Yet | Front sensor lacks mainline V4L2 driver; fingerprint/haptics not yet brought up |
+| **Side Power-Button Fingerprint** | FPC Capacitive + QTEE `fpcmuy` TA | ⚠️ Experimental (Unstable) | Brought up `vreg_l15b_3p3` + `GPIO 55/117` + KeyMint/Gatekeeper HAT enrollment, encrypted template storage, and native `net.reactivated.Fprint` D-Bus daemon ([`userspace/muyu-fprintd/`](userspace/muyu-fprintd/)) for KDE 6 lockscreen & `sudo`; still unstable in daily use — keep password login as fallback |
+| **Front Camera / Haptics** | 32MP Front (likely `OV32D`), etc. | ⏳ Not Yet | Front sensor lacks mainline V4L2 driver; haptics motor not yet brought up |
 | **IR Blaster** | — | ⏳ Not Yet | Does anyone really use a tablet as a TV remote? 😂 |
 
 ---
@@ -78,7 +79,8 @@
 - [ ] **Deep Sleep Overnight Tuning**: Verified ~10% battery drain over 9h screen-off in power-save mode; continue cleaning up the UFS `hibern8 exit failed` resume warning.
 - [ ] **Tablet Mode (Folded Keyboard Disable)**: Hook up the rear hall sensor to disable keyboard/touchpad input when folded 360° behind the tablet.
 - [ ] **Long-Term Stability Testing**: Extended soak testing under load, repeated suspend/resume cycles, and external DisplayPort monitors.
-- [ ] **Front 32MP Camera / Fingerprint**: Evaluate front camera (likely `OV32D`) and fingerprint bring-up as mainline support matures.
+- [ ] **Side Fingerprint Stability Tuning**: End-to-end `fpcmuy` QTEE + KeyMint/Gatekeeper HAT enrollment/verification and [`muyu-fprintd`](userspace/muyu-fprintd/) D-Bus daemon are working experimentally, but still unstable in daily use; continue hardening suspend/resume recovery and lockscreen UX.
+- [ ] **Front 32MP Camera**: Evaluate front camera (likely `OV32D`) bring-up as mainline support matures.
 
 ---
 
