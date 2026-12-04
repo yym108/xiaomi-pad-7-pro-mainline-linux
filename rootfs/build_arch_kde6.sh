@@ -90,9 +90,16 @@ PermitRootLogin yes
 PasswordAuthentication yes
 SSHD
 
-# Copy all Muyu hardware firmware
+# Copy all Muyu hardware firmware (prefer kernel/firmware from scripts/extract_firmware.sh)
 mkdir -p "$ROOT/usr/lib/firmware"
-cp -a "$WORK_DIR/out/initramfs_root/lib/firmware/." "$ROOT/usr/lib/firmware/"
+if [ -f "$WORK_DIR/firmware/adsp.mdt" ]; then
+    cp -a "$WORK_DIR/firmware/." "$ROOT/usr/lib/firmware/"
+elif [ -d "$WORK_DIR/out/initramfs_root/lib/firmware" ]; then
+    cp -a "$WORK_DIR/out/initramfs_root/lib/firmware/." "$ROOT/usr/lib/firmware/"
+else
+    echo "ERROR: Firmware directory not found! Run scripts/extract_firmware.sh first." >&2
+    exit 1
+fi
 
 # Install Focus Pen BLE pressure bridge, udev rule, and static switch-slot
 mkdir -p "$ROOT/usr/local/bin" "$ROOT/etc/udev/rules.d" "$ROOT/etc/systemd/system" "$ROOT/usr/share/applications"

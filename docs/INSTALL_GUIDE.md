@@ -24,18 +24,69 @@
 - 推荐使用 **ARM64 Linux 或 macOS (Apple Silicon)** + **Docker**（x86_64 宿主机也可通过 `qemu-user-static` 运行 arm64 容器）。
 - 宿主机安装 `adb`、`fastboot`、`git`、`python3`。
 
-### 1.2 从原厂系统提取闭源固件
-在已 Root 的 HyperOS 中（或从官方线刷包解包 `vendor.img`、`odm.img`、`modem.img`）提取以下固件，放入 `kernel/firmware/`（供后续打包进 rootfs 的 `/lib/firmware/`）：
+### 1.2 从原厂系统与上游提取闭源固件
 
-| 目标路径（`/lib/firmware/` 下） | 来源 / 用途 |
-| --- | --- |
-| `qcom/sm8635/adsp*`, `cdsp*`, `ipa_fws.mbn` | ADSP 音频、CDSP、IPA 网络协处理器 |
-| `qcom/sm8635/a735_zap*`, `qcom/gen71100_*` | Adreno 735 GPU 微码与 ZAP 着色器 |
-| `qcom/vpu/vpu30_2v.mbn` | Qualcomm Iris VPU 3.3 硬件编解码固件 |
-| `ath12k/WCN7850/hw2.0/*`, `qca/hpnv21*`, `qca/hpbtfw21*` | WCN7850 Wi-Fi 7 与蓝牙 5.4 固件 |
-| `novatek_nt36532_o81_fw_tm.bin`（或 `_csot.bin`） | 联咏 NT36532 TDDI 触摸屏与焦点笔 SRAM 固件 |
-| `nanosic/MCU_Upgrade.bin` | Nanosic WN8030 磁吸键盘控制器 RAM 固件 |
-| `qcom/sm8635/devauth.mbn` | 小米磁吸键盘 QTEE 5.2.0 MiAuth 认证 TA |
+固件分为两部分：**高通/小米机专属固件**（从设备原厂 HyperOS 提取）和 **WCN7850 Wi-Fi 7 / 蓝牙 5.4 固件**（从上游 `linux-firmware` 提取）。
+
+> [!WARNING]
+> **Wi-Fi（`ath12k`）高频踩坑提示**：
+> 1. **切勿使用 HyperOS 原厂 `/vendor/firmware_mnt/image/kiwi/amss.bin`**！该文件面向 Android `qca_cld` 闭源驱动，主线 Linux `ath12k_pci` **无法加载**，会导致 Wi-Fi 驱动加载失败（但蓝牙仍可用）。`ath12k/WCN7850/hw2.0/` 必须使用 **上游 `linux-firmware`** 提供的 `amss.bin`、`m3.bin`、`board-2.bin`、`regdb.bin`。
+> 2. **固件必须为未压缩格式**：本仓库精简内核配置默认未启用 `CONFIG_FW_LOADER_COMPRESS`，如果从 Arch Linux 的 `linux-firmware-atheros` 包提取，必须先用 `zstd -d` 解压掉 `.zst` 后缀。
+
+#### 第一步：从已 Root 的 HyperOS 打包原厂固件
+在宿主机连接已开启 Root 权限的 HyperOS 平板并执行：
+```bash
+mkdir -p firmware_backup
+adb shell "su -c 'tar -czf /data/local/tmp/vendor_firmware_mnt_image.tar.gz -C /vendor/firmware_mnt image'"
+adb shell "su -c 'tar -czf /data/local/tmp/vendor_firmware.tar.gz -C /vendor firmware'"
+adb shell "su -c 'tar -czf /data/local/tmp/odm_firmware.tar.gz -C /odm firmware'"
+adb pull /data/local/tmp/vendor_firmware_mnt_image.tar.gz firmware_backup/
+adb pull /data/local/tmp/vendor_firmware.tar.gz firmware_backup/
+adb pull /data/local/tmp/odm_firmware.tar.gz firmware_backup/
+adb shell "su -c 'rm -f /data/local/tmp/*firmware*.tar.gz'"
+```
+
+#### 第二步：获取上游 `linux-firmware`（WCN7850 Wi-Fi & 蓝牙）
+```bash
+git clone --depth=1 --filter=blob:none --sparse \
+  https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git \
+  firmware_backup/linux-firmware
+cd firmware_backup/linux-firmware
+git sparse-checkout set ath12k/WCN7850/hw2.0 qca
+cd ../..
+```
+
+#### 第三步：一键提取、合并 `.mbn` 并校验全部固件
+使用本仓库内置的 [`scripts/extract_firmware.sh`](../scripts/extract_firmware.sh)（内置纯 Python ELF PIL 合并器，无需额外安装 `pil-squasher`，自动完成重命名、`.zst` 解压、软链创建与完整性校验）：
+```bash
+bash scripts/extract_firmware.sh \
+  --vendor-fw-mnt firmware_backup/vendor_firmware_mnt_image.tar.gz \
+  --vendor-fw     firmware_backup/vendor_firmware.tar.gz \
+  --odm-fw        firmware_backup/odm_firmware.tar.gz \
+  --linux-fw      firmware_backup/linux-firmware \
+  --out           kernel/firmware
+```
+确认末尾输出 `ALL REQUIRED FIRMWARE VERIFIED OK` 即可。
+
+#### 完整固件映射表（供手动排查对照）
+
+| 目标路径（`/usr/lib/firmware/` 下） | 来源路径 | 说明 |
+| --- | --- | --- |
+| `adsp.mdt`, `adsp.b*`, `adsp_dtb.mdt`, `adsp_dtb.b*` | HyperOS `/vendor/firmware_mnt/image/` | ADSP 音频 / 电量协处理器 |
+| `cdsp.mdt`, `cdsp.b*`, `cdsp_dtb.mdt`, `cdsp_dtb.b*` | HyperOS `/vendor/firmware_mnt/image/` | CDSP 计算协处理器 |
+| `adspr.jsn`, `adsps.jsn`, `adspua.jsn`, `battmgr.jsn`, `cdspr.jsn` | HyperOS `/vendor/firmware_mnt/image/` | `pd-mapper` 保护域映射表 |
+| `sm8635/muyu/devauth.mbn` | `devauth.mdt` + `.b*` 合并 | 磁吸键盘 QTEE 5.2.0 MiAuth TA |
+| `sm8635/muyu/fpcmuy.mbn` | `fpcmuy.mdt` + `.b*` 合并 | 侧边电源键 FPC 指纹 QTEE TA |
+| `gen71100_gmu.bin`, `gen71100_sqe.fw` | HyperOS `/vendor/firmware/` | Adreno 735 GPU 微码 |
+| `gen71100_zap.mbn`, `vpu30_2v.mbn` | HyperOS `/odm/firmware/` | GPU ZAP 着色器 / Iris VPU 3.3 硬解 |
+| `novatek_nt36532_o81_fw_tm.bin`（及 `_csot.bin`） | HyperOS `/odm/firmware/` | 联咏 NT36532 触摸屏与焦点笔固件 |
+| `nanosic/MCU_Upgrade.bin` | HyperOS `/odm/firmware/MCU_Upgrade.bin` | Nanosic WN8030 磁吸键盘控制器固件 |
+| `aw88261_acf.bin` | HyperOS `/odm/firmware/aw882xx_acf.bin`（**需重命名**） | 四扬声器 AW88261 功放配置 |
+| `ath12k/WCN7850/hw2.0/{amss.bin,m3.bin,board-2.bin,regdb.bin}` | **上游 `linux-firmware`**（未压缩） | WCN7850 Wi-Fi 7 固件（`ath12k`） |
+| `qca/hmtbtfw20.tlv`, `qca/hmtnv20.bin`, `qca/hmtnv20.b*` | **上游 `linux-firmware`**（未压缩） | WCN7850 蓝牙 5.4 固件（`hci_qca`） |
+| `qcom -> .`, `sm8650 -> .` | 兼容软链接 | 兼容主线驱动的不同固件查找前缀 |
+
+> 注：四扬声器音频拓扑 `Xiaomi-Pad-7-Pro-tplg.bin` 不来自原厂固件，由仓库内 [`rootfs/ucm2/Xiaomi-Pad-7-Pro.m4`](../rootfs/ucm2/Xiaomi-Pad-7-Pro.m4) 通过 `alsatplg` 生成。
 
 ---
 
@@ -46,7 +97,7 @@
 docker build -t muyu-kernel-builder:latest -f kernel/Dockerfile kernel/
 ```
 
-### 2.2 拉取主线源码并打入全套补丁（`0001`–`0028`）
+### 2.2 拉取主线源码并打入全套补丁（`0001`–`0033`）
 ```bash
 git clone --depth=1 --branch v7.4-rc3 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git kernel/linux
 cd kernel/linux
