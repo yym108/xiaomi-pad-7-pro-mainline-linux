@@ -33,7 +33,18 @@ case "$1" in
 
             sleep 1
 
-            # --- 1. WCN7850 Bluetooth + Focus Pen ---
+            # --- 1. ADSP Sensors (hexagonrpcd + iio-sensor-proxy) ---
+            # FastRPC ADSP SensorsPD returns -2147482112 (ECONNRESET) across S3 suspend,
+            # leaving iio-sensor-proxy SSC streams stuck at 0.0 lux. Ensure hexagonrpcd
+            # is running, then restart iio-sensor-proxy so stk_stk3bcx ALS & accel rebind.
+            if ! systemctl is-active --quiet hexagonrpcd-muyu.service; then
+                systemctl start hexagonrpcd-muyu.service >/dev/null 2>&1 || true
+                sleep 1
+            fi
+            systemctl restart iio-sensor-proxy.service >/dev/null 2>&1 || true
+            logger -t muyu-resume "post-resume: ADSP sensors (hexagonrpcd + iio-sensor-proxy) refreshed."
+
+            # --- 2. WCN7850 Bluetooth + Focus Pen ---
             # Never force-unbind 888000.serial while hci0 may be mid-firmware-download
             # (that deadlocks hci_unregister_dev in D-state and blocks all future suspends).
             if [ ! -e /sys/bus/platform/drivers/qcom_geni_serial/888000.serial ]; then

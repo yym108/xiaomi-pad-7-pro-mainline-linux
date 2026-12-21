@@ -19,12 +19,14 @@ Usage:
   muyu-power-mode.py touch-auto on|off|toggle
 """
 
+import atexit
 import glob
 import json
 import math
 import os
 import pwd
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -91,15 +93,24 @@ PROFILES = {
 }
 
 MODE_ORDER = ["save", "balance", "perf"]
+DISPLAY_TIMEOUTS = {
+    "save": (120, 150),
+    "balance": (240, 300),
+    "perf": (240, 300),
+}
 lock = threading.Lock()
+_powerdevil_cfg_lock = threading.Lock()
 current_mode = "balance"
 touch_mode = False
 touch_auto = True
 rotation_lock = False
 auto_brightness = False
 auto_kbd_backlight = False
+keep_awake = False
+_keep_awake_proc: subprocess.Popen | None = None
 last_als_lux: float | None = None
 _last_touch_switch = 0.0
+_last_user_input_ts = 0.0
 _prev_cpu_total = 0
 _prev_cpu_idle = 0
 
@@ -263,7 +274,93 @@ def set_auto_kbd_backlight_locked(enabled: bool) -> None:
     print(f"[power-mode] auto_kbd_backlight={enabled}", flush=True)
 
 
-def apply_mode_locked(mode: str) -> None:
+def set_keep_awake_locked(enabled: bool) -> None:
+    """Block S3 suspend while still allowing screen dimming / turn-off."""
+    global keep_awake, _keep_awake_proc
+    if enabled:
+        if _keep_awake_proc is None or _keep_awake_proc.poll() is not None:
+            try:
+                _keep_awake_proc = subprocess.Popen(
+                    [
+                        "systemd-inhibit",
+                        "--what=sleep",
+                        "--mode=block",
+                        "--who=muyu-power-mode",
+                        "--why=Keep CPU awake while screen off",
+                        "sleep", "infinity",
+                    ],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception as e:
+                print(f"[power-mode] failed to start systemd-inhibit: {e}", flush=True)
+                keep_awake = False
+                return
+        keep_awake = True
+    else:
+        _stop_proc(_keep_awake_proc)
+        _keep_awake_proc = None
+        keep_awake = False
+    print(f"[power-mode] keep_awake={keep_awake}", flush=True)
+
+
+def _cleanup_keep_awake() -> None:
+    global _keep_awake_proc
+    _stop_proc(_keep_awake_proc)
+    _keep_awake_proc = None
+
+
+def apply_powerdevil_display_timeouts(mode: str) -> None:
+    """Sync KDE PowerDevil dim & turn-off display idle timeouts with current power mode."""
+    dim_sec, off_sec = DISPLAY_TIMEOUTS.get(mode, (240, 300))
+    with _powerdevil_cfg_lock:
+        try:
+            pw = pwd.getpwnam(DESKTOP_USER)
+            uid = pw.pw_uid
+            bus = f"/run/user/{uid}/bus"
+            env_prefix = (
+                f'XDG_RUNTIME_DIR="/run/user/{uid}" '
+                f'DBUS_SESSION_BUS_ADDRESS="unix:path={bus}"'
+            )
+            cmds = []
+            for profile in ("AC", "Battery", "LowBattery"):
+                cmds.append(
+                    f'{env_prefix} kwriteconfig6 --file powerdevilrc '
+                    f'--group {profile} --group Display --key DimDisplayWhenIdle true'
+                )
+                cmds.append(
+                    f'{env_prefix} kwriteconfig6 --file powerdevilrc '
+                    f'--group {profile} --group Display --key DimDisplayIdleTimeoutSec {dim_sec}'
+                )
+                cmds.append(
+                    f'{env_prefix} kwriteconfig6 --file powerdevilrc '
+                    f'--group {profile} --group Display --key TurnOffDisplayWhenIdle true'
+                )
+                cmds.append(
+                    f'{env_prefix} kwriteconfig6 --file powerdevilrc '
+                    f'--group {profile} --group Display --key TurnOffDisplayIdleTimeoutSec {off_sec}'
+                )
+            if os.path.exists(bus):
+                cmds.append(
+                    f'{env_prefix} qdbus6 org.kde.Solid.PowerManagement '
+                    f'/org/kde/Solid/PowerManagement '
+                    f'org.kde.Solid.PowerManagement.reparseConfiguration >/dev/null 2>&1'
+                )
+            subprocess.run(
+                ["su", "-s", "/bin/sh", DESKTOP_USER, "-c", "; ".join(cmds)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+            print(
+                f"[power-mode] synced powerdevil display timeouts for mode={mode}: dim={dim_sec}s, off={off_sec}s",
+                flush=True,
+            )
+        except Exception as e:
+            print(f"[power-mode] apply_powerdevil_display_timeouts({mode}) failed: {e}", flush=True)
+
+
+def apply_mode_locked(mode: str, persist: bool = True) -> None:
     global current_mode
     if mode not in PROFILES:
         mode = "balance"
@@ -294,7 +391,9 @@ def apply_mode_locked(mode: str) -> None:
             write_str(GPU_BASE / "max_freq", str(gmax))
 
     current_mode = mode
-    save_text(STATE_FILE, mode)
+    if persist:
+        save_text(STATE_FILE, mode)
+    threading.Thread(target=apply_powerdevil_display_timeouts, args=(mode,), daemon=True).start()
     print(f"[power-mode] applied mode={mode}", flush=True)
 
 
@@ -379,6 +478,7 @@ def get_status_locked() -> dict:
         "rotation_lock": rotation_lock,
         "auto_brightness": auto_brightness,
         "auto_kbd_backlight": auto_kbd_backlight,
+        "keep_awake": bool(keep_awake and _keep_awake_proc is not None and _keep_awake_proc.poll() is None),
         "als_lux": round(last_als_lux, 1) if last_als_lux is not None else None,
     }
 
@@ -389,13 +489,16 @@ def classify_input_device(name: str) -> str | None:
         return "touch"
     if "touchpad" in low or "mouse" in low:
         return "desktop"
+    if "stylus" in low or "keyboard" in low:
+        return "activity"
     if "gpio-keys" in low:
         return "switch"
     return None
 
 
 def input_monitor_loop() -> None:
-    """Monitor touchscreen vs mouse/touchpad/hall events to auto-switch KWin Touch Mode."""
+    """Monitor touchscreen/stylus/mouse/keyboard/hall events for Touch Mode and idle-undim guard."""
+    global _last_user_input_ts
     EV_KEY = 0x01
     EV_REL = 0x02
     EV_ABS = 0x03
@@ -462,14 +565,22 @@ def input_monitor_loop() -> None:
                 continue
 
             desired: bool | None = None
+            had_user_activity = False
             for offset in range(0, len(data) - EV_STRUCT.size + 1, EV_STRUCT.size):
                 _, _, etype, code, value = EV_STRUCT.unpack_from(data, offset)
                 if role == "touch" and etype in (EV_ABS, EV_KEY):
                     desired = True
+                    had_user_activity = True
                 elif role == "desktop" and etype in (EV_KEY, EV_REL, EV_ABS):
                     desired = False
+                    had_user_activity = True
+                elif role == "activity" and etype in (EV_KEY, EV_ABS, EV_REL):
+                    had_user_activity = True
                 elif role == "switch" and etype == EV_SW and code == SW_TABLET_MODE:
                     desired = bool(value)
+
+            if had_user_activity:
+                _last_user_input_ts = time.monotonic()
 
             if desired is not None:
                 with lock:
@@ -581,6 +692,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(get_status_locked())
             return
 
+        if p.path == "/keep_awake":
+            with lock:
+                if v in ("on", "1", "true"):
+                    set_keep_awake_locked(True)
+                elif v in ("off", "0", "false"):
+                    set_keep_awake_locked(False)
+                elif v == "toggle":
+                    set_keep_awake_locked(not keep_awake)
+                else:
+                    self._send_json({"error": "invalid value"}, 400)
+                    return
+                self._send_json(get_status_locked())
+            return
+
         self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -604,9 +729,11 @@ def cli_main(argv: list[str]) -> int:
             url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/auto_brightness?v={argv[1]}"
         elif arg == "kbd-auto" and len(argv) >= 2:
             url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/auto_kbd_backlight?v={argv[1]}"
+        elif arg == "keep-awake" and len(argv) >= 2:
+            url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/keep_awake?v={argv[1]}"
         else:
             print(
-                "Usage: muyu-power [save|balance|perf|cycle|status | touch|touch-auto|rotation-lock|auto-brightness|kbd-auto on|off|toggle]",
+                "Usage: muyu-power [save|balance|perf|cycle|status | touch|touch-auto|rotation-lock|auto-brightness|kbd-auto|keep-awake on|off|toggle]",
                 file=sys.stderr,
             )
             return 2
@@ -618,6 +745,7 @@ def cli_main(argv: list[str]) -> int:
             f"rot_lock={'on' if d['rotation_lock'] else 'off'} "
             f"auto_bri={'on' if d['auto_brightness'] else 'off'} "
             f"kbd_auto={'on' if d['auto_kbd_backlight'] else 'off'} "
+            f"keep_awake={'on' if d.get('keep_awake') else 'off'} "
             f"pwr={d['bat_watts']}W cpu={d['cpu_pct']}% soc={d['cpu_temp_c']}C"
         )
         return 0
@@ -936,11 +1064,137 @@ def _get_screen_brightness_10k() -> int | None:
     return None
 
 
+def _get_powerdevil_brightness_10k() -> int | None:
+    """Read PowerDevil's logical (un-dimmed) screen brightness (0..10000)."""
+    try:
+        pw = pwd.getpwnam(DESKTOP_USER)
+        uid = pw.pw_uid
+        bus = f"/run/user/{uid}/bus"
+        if not os.path.exists(bus):
+            return None
+        cmd = (
+            f'XDG_RUNTIME_DIR="/run/user/{uid}" '
+            f'DBUS_SESSION_BUS_ADDRESS="unix:path={bus}" '
+            f'qdbus6 org.kde.Solid.PowerManagement '
+            f'/org/kde/Solid/PowerManagement/Actions/BrightnessControl '
+            f'org.kde.Solid.PowerManagement.Actions.BrightnessControl.brightness 2>/dev/null'
+        )
+        r = subprocess.run(
+            ["su", "-s", "/bin/sh", DESKTOP_USER, "-c", cmd],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=3,
+        )
+        if r.returncode == 0 and r.stdout.strip():
+            return int(r.stdout.strip())
+    except Exception:
+        pass
+    return None
+
+
+def _simulate_user_activity() -> bool:
+    """Notify KWin/PowerDevil of user activity so stuck DimDisplay restores dimmingRatio=1.0."""
+    try:
+        pw = pwd.getpwnam(DESKTOP_USER)
+        uid = pw.pw_uid
+        bus = f"/run/user/{uid}/bus"
+        if not os.path.exists(bus):
+            return False
+        cmd = (
+            f'XDG_RUNTIME_DIR="/run/user/{uid}" '
+            f'DBUS_SESSION_BUS_ADDRESS="unix:path={bus}" '
+            f'qdbus6 org.freedesktop.ScreenSaver /ScreenSaver '
+            f'org.freedesktop.ScreenSaver.SimulateUserActivity >/dev/null 2>&1'
+        )
+        r = subprocess.run(
+            ["su", "-s", "/bin/sh", DESKTOP_USER, "-c", cmd],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _is_powerdevil_dimmed(hw_bri: int | None, pd_bri: int | None) -> bool:
+    return (
+        hw_bri is not None
+        and pd_bri is not None
+        and hw_bri > 0
+        and pd_bri >= 1000
+        and hw_bri < int(pd_bri * 0.65)
+    )
+
+
+def _write_hw_backlight_10k(val_10k: int) -> bool:
+    mx = read_int(Path("/sys/class/backlight/ktz8866-backlight/max_brightness"), 2047)
+    raw = max(1, min(mx, int(round(val_10k * mx / 10000.0))))
+    return _write_sysfs(Path("/sys/class/backlight/ktz8866-backlight/brightness"), str(raw))
+
+
 def _lux_to_screen_brightness_10k(lux: float) -> int:
     """Map ambient light (lux) to PowerDevil screen brightness (0..10000) on a natural log curve."""
     pct = 10.0 + 27.0 * math.log10(max(0.0, lux) + 1.0)
     pct = max(10.0, min(100.0, pct))
     return int(round(pct * 100.0))
+
+
+def _stop_proc(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _is_service_active(unit: str) -> bool:
+    try:
+        r = subprocess.run(
+            ["systemctl", "is-active", "--quiet", unit],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def _wait_for_als_ready(timeout_s: float = 15.0) -> bool:
+    """Wait until hexagonrpcd-muyu is active and iio-sensor-proxy advertises HasAmbientLight."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            if not _is_service_active("hexagonrpcd-muyu.service"):
+                time.sleep(0.5)
+                continue
+            r = subprocess.run(
+                [
+                    "gdbus", "call", "--system",
+                    "--dest", "net.hadess.SensorProxy",
+                    "--object-path", "/net/hadess/SensorProxy",
+                    "--method", "org.freedesktop.DBus.Properties.Get",
+                    "net.hadess.SensorProxy", "HasAmbientLight",
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=3,
+            )
+            if r.returncode == 0 and "true" in r.stdout.lower():
+                time.sleep(0.5)
+                return True
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return False
 
 
 def als_kbd_backlight_loop() -> None:
@@ -952,8 +1206,12 @@ def als_kbd_backlight_loop() -> None:
     last_scr_applied: int | None = None
     manual_pause_until = 0.0
     screen_was_off = False
+    was_idle_dimmed = False
+    last_undim_nudge_ts = 0.0
     last_wall = time.time()
     last_mono = time.monotonic()
+    last_recovery_ts = 0.0
+    als_ready_checked = False
 
     def reset_screen_state() -> None:
         nonlocal last_scr_target, last_scr_applied, manual_pause_until
@@ -961,11 +1219,62 @@ def als_kbd_backlight_loop() -> None:
         last_scr_applied = None
         manual_pause_until = 0.0
 
+    def check_idle_dimmed(hw_bri: int | None, force_undim: bool = False) -> bool:
+        """Detect PowerDevil DimDisplay (~30% HW vs logical brightness) and recover if stuck after input."""
+        nonlocal was_idle_dimmed, last_undim_nudge_ts
+        if hw_bri is None or hw_bri <= 0:
+            return False
+
+        now = time.monotonic()
+        recent_input = (now - _last_user_input_ts) <= 8.0 and (now - _last_user_input_ts) >= 0.6
+        suspicious_drop = (
+            was_idle_dimmed
+            or force_undim
+            or (last_scr_applied is not None and hw_bri < int(last_scr_applied * 0.65))
+            or (recent_input and hw_bri <= 4500)
+        )
+        if not suspicious_drop:
+            return False
+
+        pd_bri = _get_powerdevil_brightness_10k()
+        if _is_powerdevil_dimmed(hw_bri, pd_bri):
+            was_idle_dimmed = True
+            if (force_undim or recent_input) and (now - last_undim_nudge_ts) >= 2.0:
+                last_undim_nudge_ts = now
+                print(
+                    f"[als-scr] PowerDevil DimDisplay stuck after activity (hw={hw_bri/100:.0f}%, logical={pd_bri/100:.0f}%), restoring...",
+                    flush=True,
+                )
+                _simulate_user_activity()
+                time.sleep(0.4)
+                hw2 = _get_screen_brightness_10k()
+                if _is_powerdevil_dimmed(hw2, pd_bri):
+                    if _write_hw_backlight_10k(pd_bri):
+                        print(
+                            f"[als-scr] failsafe restored HW backlight {hw2/100:.0f}% -> {pd_bri/100:.0f}%",
+                            flush=True,
+                        )
+                    was_idle_dimmed = False
+                    return False
+                was_idle_dimmed = False
+                return False
+            return True
+
+        if was_idle_dimmed:
+            was_idle_dimmed = False
+            reset_screen_state()
+            with lock:
+                scr_on = auto_brightness
+            if scr_on and last_als_lux is not None:
+                apply_screen_for_lux(last_als_lux, force=True)
+        return False
+
     def apply_screen_for_lux(lux_val: float, force: bool = False) -> None:
-        nonlocal last_scr_target, last_scr_applied, manual_pause_until, screen_was_off
+        nonlocal last_scr_target, last_scr_applied, manual_pause_until, screen_was_off, was_idle_dimmed
         cur_bri = _get_screen_brightness_10k()
         if cur_bri is not None and cur_bri <= 0:
             screen_was_off = True
+            was_idle_dimmed = False
             reset_screen_state()
             return
 
@@ -973,7 +1282,15 @@ def als_kbd_backlight_loop() -> None:
         if screen_was_off:
             screen_was_off = False
             reset_screen_state()
+            time.sleep(0.4)
+            cur_bri = _get_screen_brightness_10k()
+            check_idle_dimmed(cur_bri, force_undim=True)
+            cur_bri = _get_screen_brightness_10k()
             force = True
+        elif check_idle_dimmed(cur_bri, force_undim=False):
+            # Screen is legitimately idle-dimmed by PowerDevil; do not fight DimDisplay
+            # or mistake the 30% dimmed HW value for a manual slider drag.
+            return
 
         # Detect manual slider drag only when screen was already on and steady
         if (
@@ -1018,6 +1335,14 @@ def als_kbd_backlight_loop() -> None:
             reset_screen_state()
             last_kbd_level = None
             screen_was_off = True
+            _stop_proc(proc)
+            proc = None
+            als_ready_checked = False
+            print("[als] suspend/resume detected, waiting for ADSP sensors refresh...", flush=True)
+            time.sleep(2.5)
+            last_wall = time.time()
+            last_mono = time.monotonic()
+            continue
         last_wall = now_wall
         last_mono = now_mono
 
@@ -1026,16 +1351,9 @@ def als_kbd_backlight_loop() -> None:
             en_kbd = auto_kbd_backlight
 
         if not en_scr and not en_kbd:
-            if proc is not None:
-                try:
-                    proc.terminate()
-                    proc.wait(timeout=2)
-                except Exception:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                proc = None
+            _stop_proc(proc)
+            proc = None
+            als_ready_checked = False
             last_kbd_level = None
             reset_screen_state()
             time.sleep(0.5)
@@ -1047,6 +1365,9 @@ def als_kbd_backlight_loop() -> None:
             reset_screen_state()
 
         if proc is None or proc.poll() is not None:
+            if not als_ready_checked:
+                _wait_for_als_ready(timeout_s=15.0)
+                als_ready_checked = True
             try:
                 proc = subprocess.Popen(
                     ["monitor-sensor", "--light"],
@@ -1063,25 +1384,52 @@ def als_kbd_backlight_loop() -> None:
         try:
             rlist, _, _ = select.select([proc.stdout], [], [], 1.0)
             if not rlist:
-                # Even without new ALS events, catch screen-off / screen-on transitions
-                if en_scr:
-                    cur_bri = _get_screen_brightness_10k()
-                    if cur_bri is not None and cur_bri <= 0:
-                        if not screen_was_off:
-                            screen_was_off = True
-                            reset_screen_state()
-                    elif screen_was_off and last_als_lux is not None:
+                # Even without new ALS events, catch screen-off / screen-on & DimDisplay recovery
+                cur_bri = _get_screen_brightness_10k()
+                if cur_bri is not None and cur_bri <= 0:
+                    if not screen_was_off:
+                        screen_was_off = True
+                        was_idle_dimmed = False
+                        reset_screen_state()
+                elif screen_was_off:
+                    if en_scr and last_als_lux is not None:
                         apply_screen_for_lux(last_als_lux, force=True)
+                    else:
+                        screen_was_off = False
+                        check_idle_dimmed(cur_bri, force_undim=True)
+                else:
+                    check_idle_dimmed(cur_bri, force_undim=False)
                 continue
 
             line = proc.stdout.readline()
             if not line:
                 proc = None
+                als_ready_checked = False
                 time.sleep(1.0)
+                continue
+            if "iio-sensor-proxy vanished" in line:
+                print("[als] iio-sensor-proxy restarted, re-claiming ALS...", flush=True)
+                _stop_proc(proc)
+                proc = None
+                als_ready_checked = False
+                time.sleep(1.5)
                 continue
             lux_val: float | None = None
             if "Light changed:" in line:
                 lux_val = float(line.split("Light changed:", 1)[1].strip().split()[0])
+                if lux_val == 0.0 and not _is_service_active("hexagonrpcd-muyu.service"):
+                    now_rec = time.monotonic()
+                    if now_rec - last_recovery_ts > 15.0:
+                        last_recovery_ts = now_rec
+                        print("[als] ignoring 0.0 lux while hexagonrpcd-muyu is down; restarting sensor stack...", flush=True)
+                        _stop_proc(proc)
+                        proc = None
+                        als_ready_checked = False
+                        subprocess.run(["systemctl", "start", "hexagonrpcd-muyu.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                        time.sleep(1.0)
+                        subprocess.run(["systemctl", "restart", "iio-sensor-proxy.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                        time.sleep(1.5)
+                    continue
             elif "Has ambient light sensor (value:" in line:
                 raw = line.split("value:", 1)[1].split(",", 1)[0].strip()
                 v = float(raw)
@@ -1126,9 +1474,11 @@ def desktop_session_sync_loop() -> None:
                 with lock:
                     rl = rotation_lock
                     ab = auto_brightness
+                    cm = current_mode
                 apply_rotation_lock(rl)
                 apply_auto_brightness(ab)
-                print(f"[power-mode] synced display state on session ready: rot_lock={rl}, auto_bri={ab}", flush=True)
+                apply_powerdevil_display_timeouts(cm)
+                print(f"[power-mode] synced display state on session ready: rot_lock={rl}, auto_bri={ab}, mode={cm}", flush=True)
                 return
         except Exception:
             pass
@@ -1139,8 +1489,17 @@ def main() -> None:
     if len(sys.argv) > 1:
         sys.exit(cli_main(sys.argv[1:]))
 
+    atexit.register(_cleanup_keep_awake)
+    signal.signal(signal.SIGTERM, lambda _s, _f: (_cleanup_keep_awake(), sys.exit(0)))
+
     with lock:
-        apply_mode_locked(load_saved_mode())
+        saved_mode = load_saved_mode()
+        bat_cap = read_int(BAT_BASE / "capacity", 50)
+        if 0 < bat_cap <= 10 and saved_mode != "save":
+            print(f"[power-mode] low battery ({bat_cap}%) at boot, starting in save mode (keeping saved={saved_mode})", flush=True)
+            apply_mode_locked("save", persist=False)
+        else:
+            apply_mode_locked(saved_mode)
         set_touch_auto_locked(load_bool(TOUCH_AUTO_FILE, True))
         set_touch_mode_locked(load_bool(TOUCH_MODE_FILE, False), source="boot")
         set_rotation_lock_locked(load_bool(ROTATION_LOCK_FILE, False))

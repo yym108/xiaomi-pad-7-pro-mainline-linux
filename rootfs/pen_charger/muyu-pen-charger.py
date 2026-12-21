@@ -7,9 +7,11 @@
 - Exposes a local localhost-only HTTP JSON API on 127.0.0.1:18731 for the KDE Plasmoid
 """
 
+import glob
 import json
 import os
 import pwd
+import select
 import subprocess
 import threading
 import time
@@ -21,6 +23,7 @@ STATE_FILE = "/run/muyu-pen-charger.json"
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = 18731
 DESKTOP_USER = "muyu"
+STYLUS_IDLE_RECHARGE_SEC = 6.0
 
 state_lock = threading.Lock()
 state = {
@@ -38,6 +41,8 @@ state = {
 }
 session_triggered = False
 full_since = 0.0
+pen_used_since_charge = False
+last_pen_activity = 0.0
 
 
 def read_int(name: str, default: int = 0) -> int:
@@ -137,7 +142,55 @@ def apply_mode_locked(force_retrigger: bool = False) -> None:
         full_since = 0.0
 
 
+def find_stylus_event_dev() -> str | None:
+    for path in sorted(glob.glob("/sys/class/input/event*/device/name")):
+        try:
+            name = open(path).read().strip().lower()
+            if "stylus" in name or ("novatek" in name and "pen" in name):
+                ev = path.split("/")[4]
+                return f"/dev/input/{ev}"
+        except Exception:
+            pass
+    return None
+
+
+def stylus_activity_loop() -> None:
+    """Watch Focus Pen input events so third-party magnetic cases that hold pen_hall3=0
+    still auto-retrigger charging once the user finishes writing and docks the pen."""
+    global pen_used_since_charge, last_pen_activity
+    while True:
+        dev = find_stylus_event_dev()
+        if not dev:
+            time.sleep(5.0)
+            continue
+        fd = -1
+        try:
+            fd = os.open(dev, os.O_RDONLY | os.O_NONBLOCK)
+            print(f"[pen-charger] watching stylus activity on {dev}", flush=True)
+            while True:
+                r, _, _ = select.select([fd], [], [], 5.0)
+                if not r:
+                    continue
+                data = os.read(fd, 4096)
+                if not data:
+                    break
+                now = time.monotonic()
+                with state_lock:
+                    pen_used_since_charge = True
+                    last_pen_activity = now
+        except Exception as e:
+            print(f"[pen-charger] stylus watcher ({dev}) reopened: {e}", flush=True)
+        finally:
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except Exception:
+                    pass
+        time.sleep(2.0)
+
+
 def poll_loop() -> None:
+    global pen_used_since_charge
     prev_attached = None
     prev_place_err = 0
     notified_soc = False
@@ -162,7 +215,21 @@ def poll_loop() -> None:
             state["power_mw"] = int(tx_vout * tx_iout / 1000)
             state["reverse_chg_state"] = chg_state
             state["reverse_chg_mode"] = chg_mode
-            apply_mode_locked()
+
+            retrigger = False
+            if (
+                pen_used_since_charge
+                and state["mode"] == "auto"
+                and attached
+                and place_err == 0
+                and state["charge_done"]
+                and (time.monotonic() - last_pen_activity) >= STYLUS_IDLE_RECHARGE_SEC
+            ):
+                pen_used_since_charge = False
+                retrigger = True
+                print("[pen-charger] stylus activity ended -> auto-retriggering Qi TX (anti-magnetic-case)", flush=True)
+
+            apply_mode_locked(force_retrigger=retrigger)
             state["charging"] = bool(state["reverse_chg_mode"] == 1 and attached and (tx_vout > 1000 or chg_state in (1, 3, 4)))
             snap = dict(state)
 
@@ -228,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
+    ts = threading.Thread(target=stylus_activity_loop, daemon=True)
+    ts.start()
     print(f"[pen-charger] listening on http://{LISTEN_HOST}:{LISTEN_PORT}", flush=True)
     HTTPServer((LISTEN_HOST, LISTEN_PORT), Handler).serve_forever()
 

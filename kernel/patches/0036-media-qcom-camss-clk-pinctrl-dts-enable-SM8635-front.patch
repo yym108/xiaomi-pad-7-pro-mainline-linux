@@ -1,0 +1,513 @@
+From d51039e2547f5dc4848bb1e89a75d364b147cddd Mon Sep 17 00:00:00 2001
+From: yym <183073514+yym108@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:45:59 +0800
+Subject: [PATCH 36/36] media: qcom: camss/clk/pinctrl/dts: enable SM8635 front
+ OV32D40 camera
+
+---
+ .../boot/dts/qcom/sm8635-xiaomi-muyu.dts      | 111 ++++++++++++-
+ drivers/clk/qcom/gcc-sm8635.c                 |  35 ++++
+ .../media/platform/qcom/camss/camss-csiphy.c  |  18 ++
+ drivers/media/platform/qcom/camss/camss.c     | 156 +++++++++++++++++-
+ drivers/media/platform/qcom/camss/camss.h     |   2 +
+ drivers/pinctrl/qcom/pinctrl-sm8635.c         |  10 +-
+ 6 files changed, 320 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+index 82d724406..b24254ac1 100644
+--- a/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
++++ b/arch/arm64/boot/dts/qcom/sm8635-xiaomi-muyu.dts
+@@ -1838,7 +1838,8 @@ camss: isp@acb6000 {
+ 			      <0x0 0x0ac71000 0x0 0xf000>,
+ 			      <0x0 0x0ac80000 0x0 0xf000>,
+ 			      <0x0 0x0accc000 0x0 0x2000>,
+-			      <0x0 0x0acd1000 0x0 0x2000>;
++			      <0x0 0x0acd1000 0x0 0x2000>,
++			      <0x0 0x0ac13000 0x0 0x1000>;
+ 			reg-names = "csid_wrapper",
+ 				    "csid0",
+ 				    "csid1",
+@@ -1854,9 +1855,11 @@ camss: isp@acb6000 {
+ 				    "vfe1",
+ 				    "vfe2",
+ 				    "vfe_lite0",
+-				    "vfe_lite1";
++				    "vfe_lite1",
++				    "cpas_top";
+ 
+ 			clocks = <&camcc CAM_CC_CAMNOC_AXI_RT_CLK>,
++				 <&camcc CAM_CC_CAMNOC_AXI_NRT_CLK>,
+ 				 <&camcc CAM_CC_CPAS_AHB_CLK>,
+ 				 <&camcc CAM_CC_CPAS_FAST_AHB_CLK>,
+ 				 <&camcc CAM_CC_CPAS_IFE_0_CLK>,
+@@ -1888,6 +1891,7 @@ camss: isp@acb6000 {
+ 				 <&camcc CAM_CC_IFE_LITE_CPHY_RX_CLK>,
+ 				 <&camcc CAM_CC_IFE_LITE_CSID_CLK>;
+ 			clock-names = "camnoc_axi",
++				      "camnoc_nrt_axi",
+ 				      "cpas_ahb",
+ 				      "cpas_fast_ahb",
+ 				      "cpas_vfe0",
+@@ -1965,12 +1969,12 @@ &config_noc SM8635_CONFIG_NOC_QHS_CAMERA_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
+ 					<&camcc CAM_CC_TITAN_TOP_GDSC>;
+ 			power-domain-names = "ife0", "ife1", "ife2", "top";
+ 
+-			vdd-csiphy01-0p9-supply = <&vreg_l1d_0p88>;
+-			vdd-csiphy01-1p2-supply = <&vreg_l3d_1p2>;
+-			vdd-csiphy24-0p9-supply = <&vreg_l1d_0p88>;
+-			vdd-csiphy24-1p2-supply = <&vreg_l3d_1p2>;
+-			vdd-csiphy35-0p9-supply = <&vreg_l1d_0p88>;
+-			vdd-csiphy35-1p2-supply = <&vreg_l3d_1p2>;
++			vdd-csiphy01-0p9-supply = <&vreg_l2b_0p88>;
++			vdd-csiphy01-1p2-supply = <&vreg_l4b_1p2>;
++			vdd-csiphy24-0p9-supply = <&vreg_l2b_0p88>;
++			vdd-csiphy24-1p2-supply = <&vreg_l4b_1p2>;
++			vdd-csiphy35-0p9-supply = <&vreg_l2b_0p88>;
++			vdd-csiphy35-1p2-supply = <&vreg_l4b_1p2>;
+ 
+ 			status = "okay";
+ 
+@@ -1987,6 +1991,16 @@ csiphy1_ep: endpoint {
+ 						remote-endpoint = <&s5kjn1_ep>;
+ 					};
+ 				};
++
++				port@4 {
++					reg = <4>;
++
++					csiphy4_ep: endpoint {
++						clock-lanes = <7>;
++						data-lanes = <0 1 2 3>;
++						remote-endpoint = <&ov32d40_ep>;
++					};
++				};
+ 			};
+ 		};
+ 
+@@ -2239,6 +2253,41 @@ cam_wide_rst_sleep: cam-wide-rst-sleep-state {
+ 				bias-pull-down;
+ 			};
+ 
++			cam_mclk4_default: cam-mclk4-default-state {
++				pins = "gpio68";
++				function = "cam_mclk";
++				drive-strength = <4>;
++				bias-disable;
++			};
++
++			cam_mclk4_sleep: cam-mclk4-sleep-state {
++				pins = "gpio68";
++				function = "cam_mclk";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			cam_front_rst_default: cam-front-rst-default-state {
++				pins = "gpio3";
++				function = "gpio";
++				drive-strength = <2>;
++				bias-disable;
++			};
++
++			cam_front_rst_sleep: cam-front-rst-sleep-state {
++				pins = "gpio3";
++				function = "gpio";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			qup_i2c8_default: qup-i2c8-default-state {
++				pins = "gpio0", "gpio1";
++				function = "qup1_se0";
++				drive-strength = <2>;
++				bias-pull-up;
++			};
++
+ 			nanosic_mcu_default: nanosic-mcu-default-state {
+ 				sleep-pins {
+ 					pins = "gpio98";
+@@ -2878,6 +2927,52 @@ qupv3_1: geniqup@8c0000 {
+ 			#size-cells = <2>;
+ 			ranges;
+ 
++			i2c8: i2c@880000 {
++				compatible = "qcom,geni-i2c";
++				reg = <0x0 0x00880000 0x0 0x4000>;
++				interrupts = <GIC_SPI 373 IRQ_TYPE_LEVEL_HIGH>;
++				clocks = <&gcc GCC_QUPV3_WRAP2_S0_CLK>;
++				clock-names = "se";
++				pinctrl-0 = <&qup_i2c8_default>;
++				pinctrl-names = "default";
++				dmas = <&gpi_dma1 0 0 QCOM_GPI_I2C>,
++				       <&gpi_dma1 1 0 QCOM_GPI_I2C>;
++				dma-names = "tx", "rx";
++				clock-frequency = <400000>;
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				camera@10 {
++					compatible = "ovti,ov32d40";
++					reg = <0x10>;
++
++					clocks = <&camcc CAM_CC_MCLK4_CLK>;
++					assigned-clocks = <&camcc CAM_CC_MCLK4_CLK>;
++					assigned-clock-rates = <19200000>;
++
++					pinctrl-names = "default", "sleep";
++					pinctrl-0 = <&cam_mclk4_default &cam_front_rst_default>;
++					pinctrl-1 = <&cam_mclk4_sleep &cam_front_rst_sleep>;
++
++					reset-gpios = <&tlmm 3 GPIO_ACTIVE_LOW>;
++
++					vddio-supply = <&vreg_l5n_1p8>;
++					dvdd-supply = <&vreg_l2n_1p2>;
++					avdd-supply = <&vreg_l6n_2p8>;
++
++					orientation = <0>;
++					rotation = <270>;
++
++					port {
++						ov32d40_ep: endpoint {
++							data-lanes = <0 1 2 3>;
++							link-frequencies = /bits/ 64 <842400000>;
++							remote-endpoint = <&csiphy4_ep>;
++						};
++					};
++				};
++			};
++
+ 			uart10: serial@888000 {
+ 				compatible = "qcom,geni-uart";
+ 				reg = <0x0 0x00888000 0x0 0x4000>;
+diff --git a/drivers/clk/qcom/gcc-sm8635.c b/drivers/clk/qcom/gcc-sm8635.c
+index f08b1087e..940a0676c 100644
+--- a/drivers/clk/qcom/gcc-sm8635.c
++++ b/drivers/clk/qcom/gcc-sm8635.c
+@@ -685,6 +685,21 @@ static struct clk_rcg2 gcc_qupv3_wrap0_s4_clk_src = {
+ 	},
+ };
+ 
++static struct clk_rcg2 gcc_qupv3_wrap1_s0_clk_src = {
++	.cmd_rcgr = 0x1e010,
++	.mnd_width = 16,
++	.hid_width = 5,
++	.parent_map = gcc_parent_map_0,
++	.freq_tbl = ftbl_gcc_qupv3_se_clk_src,
++	.clkr.hw.init = &(const struct clk_init_data) {
++		.name = "gcc_qupv3_wrap1_s0_clk_src",
++		.parent_data = gcc_parent_data_0,
++		.num_parents = ARRAY_SIZE(gcc_parent_data_0),
++		.flags = CLK_SET_RATE_PARENT,
++		.ops = &clk_rcg2_ops,
++	},
++};
++
+ static struct clk_rcg2 gcc_qupv3_wrap1_s2_clk_src = {
+ 	.cmd_rcgr = 0x1e280,
+ 	.mnd_width = 16,
+@@ -844,6 +859,24 @@ static struct clk_branch gcc_qupv3_wrap0_s4_clk = {
+ 	},
+ };
+ 
++static struct clk_branch gcc_qupv3_wrap1_s0_clk = {
++	.halt_reg = 0x1e004,
++	.halt_check = BRANCH_HALT_VOTED,
++	.clkr = {
++		.enable_reg = 0x52010,
++		.enable_mask = BIT(4),
++		.hw.init = &(const struct clk_init_data) {
++			.name = "gcc_qupv3_wrap1_s0_clk",
++			.parent_hws = (const struct clk_hw*[]) {
++				&gcc_qupv3_wrap1_s0_clk_src.clkr.hw,
++			},
++			.num_parents = 1,
++			.flags = CLK_SET_RATE_PARENT,
++			.ops = &clk_branch2_ops,
++		},
++	},
++};
++
+ static struct clk_branch gcc_qupv3_wrap1_s2_clk = {
+ 	.halt_reg = 0x1e274,
+ 	.halt_check = BRANCH_HALT_VOTED,
+@@ -1481,6 +1514,8 @@ static struct clk_regmap *gcc_sm8635_clocks[] = {
+ 	[GCC_QUPV3_WRAP1_S4_CLK_SRC] = &gcc_qupv3_wrap0_s4_clk_src.clkr,
+ 	[GCC_QUPV3_WRAP_2_M_AHB_CLK] = &gcc_qupv3_wrap_1_m_ahb_clk.clkr,
+ 	[GCC_QUPV3_WRAP_2_S_AHB_CLK] = &gcc_qupv3_wrap_1_s_ahb_clk.clkr,
++	[GCC_QUPV3_WRAP2_S0_CLK] = &gcc_qupv3_wrap1_s0_clk.clkr,
++	[GCC_QUPV3_WRAP2_S0_CLK_SRC] = &gcc_qupv3_wrap1_s0_clk_src.clkr,
+ 	[GCC_QUPV3_WRAP2_S2_CLK] = &gcc_qupv3_wrap1_s2_clk.clkr,
+ 	[GCC_QUPV3_WRAP2_S2_CLK_SRC] = &gcc_qupv3_wrap1_s2_clk_src.clkr,
+ 	[GCC_QUPV3_WRAP2_S3_CLK] = &gcc_qupv3_wrap1_s3_clk.clkr,
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
+index cdb803843..122c36fb9 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
+@@ -214,6 +214,24 @@ static int csiphy_set_power_legacy(struct v4l2_subdev *sd, int on)
+ 		if (ret < 0)
+ 			return ret;
+ 
++		if (csiphy->id == 4 && csiphy->camss->cpas_top) {
++			struct camss *camss = csiphy->camss;
++			u32 aon_sel;
++
++			if (camss->cpas_ahb_clk)
++				clk_prepare_enable(camss->cpas_ahb_clk);
++			aon_sel = readl(camss->cpas_top + 0x1e0);
++			if (aon_sel & 0x0101) {
++				writel(aon_sel & ~0x0101, camss->cpas_top + 0x1e0);
++				dev_info(dev, "CSIPHY4: CPAS AON_CAM0_SEL 0x%08x -> 0x%08x (Main CAMSS)\n",
++					 aon_sel, readl(camss->cpas_top + 0x1e0));
++			} else {
++				dev_dbg(dev, "CSIPHY4: CPAS AON_CAM0_SEL 0x%08x\n", aon_sel);
++			}
++			if (camss->cpas_ahb_clk)
++				clk_disable_unprepare(camss->cpas_ahb_clk);
++		}
++
+ 		ret = regulator_bulk_enable(csiphy->num_supplies,
+ 					    csiphy->supplies);
+ 		if (ret < 0) {
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index 37396e364..9db0aeef7 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -3634,6 +3634,145 @@ static const struct camss_subdev_resources vfe_res_sm8650[] = {
+ 	},
+ };
+ 
++static const struct camss_subdev_resources vfe_res_sm8635[] = {
++	/* VFE0 */
++	{
++		.regulators = { },
++		.clock = { "gcc_axi_hf", "cpas_ahb", "cpas_fast_ahb",
++			   "camnoc_axi", "camnoc_nrt_axi", "vfe0_fast_ahb",
++			   "vfe0", "cpas_vfe0", "qdss_debug_xo",
++		},
++		.clock_rate = {	{ 0 },
++				{ 80000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 0 },
++				{ 466000000, 594000000, 675000000, 785000000 },
++				{ 0 },
++				{ 0 },
++		},
++		.reg = { "vfe0" },
++		.interrupt = { "vfe0" },
++		.vfe = {
++			.line_num = 3,
++			.has_pd = true,
++			.pd_name = "ife0",
++			.hw_ops = &vfe_ops_gen3,
++			.formats_rdi = &vfe_formats_rdi_845,
++			.formats_pix = &vfe_formats_pix_845
++		},
++	},
++	/* VFE1 */
++	{
++		.regulators = { },
++		.clock = { "gcc_axi_hf", "cpas_ahb", "cpas_fast_ahb",
++			   "camnoc_axi", "camnoc_nrt_axi", "vfe1_fast_ahb",
++			   "vfe1", "cpas_vfe1", "qdss_debug_xo",
++		},
++		.clock_rate = {	{ 0 },
++				{ 80000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 0 },
++				{ 466000000, 594000000, 675000000, 785000000 },
++				{ 0 },
++				{ 0 },
++		},
++		.reg = { "vfe1" },
++		.interrupt = { "vfe1" },
++		.vfe = {
++			.line_num = 3,
++			.has_pd = true,
++			.pd_name = "ife1",
++			.hw_ops = &vfe_ops_gen3,
++			.formats_rdi = &vfe_formats_rdi_845,
++			.formats_pix = &vfe_formats_pix_845
++		},
++	},
++	/* VFE2 */
++	{
++		.regulators = { },
++		.clock = { "gcc_axi_hf", "cpas_ahb", "cpas_fast_ahb",
++			   "camnoc_axi", "camnoc_nrt_axi", "vfe2_fast_ahb",
++			   "vfe2", "cpas_vfe2", "qdss_debug_xo",
++		},
++		.clock_rate = { { 0 },
++				{ 80000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 0 },
++				{ 466000000, 594000000, 675000000, 785000000 },
++				{ 0 },
++				{ 0 },
++		},
++		.reg = { "vfe2" },
++		.interrupt = { "vfe2" },
++		.vfe = {
++			.line_num = 3,
++			.has_pd = true,
++			.pd_name = "ife2",
++			.hw_ops = &vfe_ops_gen3,
++			.formats_rdi = &vfe_formats_rdi_845,
++			.formats_pix = &vfe_formats_pix_845
++		},
++	},
++	/* VFE3 lite */
++	{
++		.regulators = { },
++		.clock = { "gcc_axi_hf", "cpas_ahb", "camnoc_axi",
++			   "camnoc_nrt_axi", "vfe_lite_ahb", "vfe_lite",
++			   "cpas_vfe_lite", "qdss_debug_xo",
++		},
++		.clock_rate = { { 0 },
++				{ 80000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 0 },
++				{ 400000000, 480000000 },
++				{ 0 },
++				{ 0 },
++		},
++		.reg = { "vfe_lite0" },
++		.interrupt = { "vfe_lite0" },
++		.vfe = {
++			.line_num = 4,
++			.is_lite = true,
++			.hw_ops = &vfe_ops_gen3,
++			.formats_rdi = &vfe_formats_rdi_845,
++			.formats_pix = &vfe_formats_pix_845
++		},
++	},
++	/* VFE4 lite */
++	{
++		.regulators = { },
++		.clock = { "gcc_axi_hf", "cpas_ahb", "camnoc_axi",
++			   "camnoc_nrt_axi", "vfe_lite_ahb", "vfe_lite",
++			   "cpas_vfe_lite", "qdss_debug_xo",
++		},
++		.clock_rate = {	{ 0 },
++				{ 80000000 },
++				{ 300000000, 400000000 },
++				{ 300000000, 400000000 },
++				{ 0 },
++				{ 400000000, 480000000 },
++				{ 0 },
++				{ 0 },
++		},
++		.reg = { "vfe_lite1" },
++		.interrupt = { "vfe_lite1" },
++		.vfe = {
++			.line_num = 4,
++			.is_lite = true,
++			.hw_ops = &vfe_ops_gen3,
++			.formats_rdi = &vfe_formats_rdi_845,
++			.formats_pix = &vfe_formats_pix_845
++		},
++	},
++};
++
+ static const struct resources_icc icc_res_sm8650[] = {
+ 	{
+ 		.name = "ahb",
+@@ -4889,6 +5028,19 @@ static int camss_init_subdevices(struct camss *camss)
+ 		camss->top_base = base;
+ 	}
+ 
++	/* Optional CPAS top registers for AON camera mux selection */
++	if (platform_get_resource_byname(pdev, IORESOURCE_MEM, "cpas_top")) {
++		void __iomem *base;
++
++		base = devm_platform_ioremap_resource_byname(pdev, "cpas_top");
++		if (IS_ERR(base))
++			return PTR_ERR(base);
++		camss->cpas_top = base;
++		camss->cpas_ahb_clk = devm_clk_get_optional(camss->dev, "cpas_ahb");
++		if (IS_ERR(camss->cpas_ahb_clk))
++			camss->cpas_ahb_clk = NULL;
++	}
++
+ 	for (i = 0; i < camss->res->csid_num; i++) {
+ 		ret = msm_csid_subdev_init(camss, &camss->csid[i],
+ 					   &res->csid_res[i], i);
+@@ -5795,12 +5947,12 @@ static const struct camss_resources sm8635_resources = {
+ 	.csiphy_res = csiphy_res_sm8650,
+ 	.csid_res = csid_res_sm8650,
+ 	.csid_wrapper_res = &csid_wrapper_res_sm8550,
+-	.vfe_res = vfe_res_sm8650,
++	.vfe_res = vfe_res_sm8635,
+ 	.icc_res = icc_res_sm8650,
+ 	.icc_path_num = ARRAY_SIZE(icc_res_sm8650),
+ 	.csiphy_num = 5,
+ 	.csid_num = ARRAY_SIZE(csid_res_sm8650),
+-	.vfe_num = ARRAY_SIZE(vfe_res_sm8650),
++	.vfe_num = ARRAY_SIZE(vfe_res_sm8635),
+ };
+ 
+ static const struct camss_resources x1e80100_resources = {
+diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
+index 7dc2fd9f0..62febf6af 100644
+--- a/drivers/media/platform/qcom/camss/camss.h
++++ b/drivers/media/platform/qcom/camss/camss.h
+@@ -134,6 +134,8 @@ struct camss {
+ 	struct vfe_device *vfe;
+ 	void __iomem *csid_wrapper_base;
+ 	void __iomem *top_base;
++	void __iomem *cpas_top;
++	struct clk *cpas_ahb_clk;
+ 	atomic_t ref_count;
+ 	int genpd_num;
+ 	struct device *genpd;
+diff --git a/drivers/pinctrl/qcom/pinctrl-sm8635.c b/drivers/pinctrl/qcom/pinctrl-sm8635.c
+index c5464b264..1b7c185a1 100644
+--- a/drivers/pinctrl/qcom/pinctrl-sm8635.c
++++ b/drivers/pinctrl/qcom/pinctrl-sm8635.c
+@@ -451,6 +451,7 @@ enum sm8635_functions {
+ 	msm_mux_qup0_se0,
+ 	msm_mux_qup0_se3,
+ 	msm_mux_qup0_se4,
++	msm_mux_qup1_se0,
+ 	msm_mux_qup1_se2,
+ 	msm_mux_qup1_se3,
+ 	msm_mux_qup1_se4,
+@@ -523,6 +524,10 @@ static const char *const qup0_se4_groups[] = {
+ 	"gpio16", "gpio17", "gpio18", "gpio19",
+ };
+ 
++static const char *const qup1_se0_groups[] = {
++	"gpio0", "gpio1",
++};
++
+ static const char *const qup1_se3_groups[] = {
+ 	"gpio44", "gpio45",
+ };
+@@ -579,6 +584,7 @@ static const struct pinfunction sm8635_functions[] = {
+ 	MSM_PIN_FUNCTION(qup0_se0),
+ 	MSM_PIN_FUNCTION(qup0_se3),
+ 	MSM_PIN_FUNCTION(qup0_se4),
++	MSM_PIN_FUNCTION(qup1_se0),
+ 	MSM_PIN_FUNCTION(qup1_se2),
+ 	MSM_PIN_FUNCTION(qup1_se3),
+ 	MSM_PIN_FUNCTION(qup1_se4),
+@@ -591,8 +597,8 @@ static const struct pinfunction sm8635_functions[] = {
+ };
+ 
+ static const struct msm_pingroup sm8635_groups[] = {
+-	[0] = PINGROUP(0, _, _),
+-	[1] = PINGROUP(1, _, _),
++	[0] = PINGROUP(0, qup1_se0, _),
++	[1] = PINGROUP(1, qup1_se0, _),
+ 	[2] = PINGROUP(2, _, _),
+ 	[3] = PINGROUP(3, _, _),
+ 	[4] = PINGROUP(4, _, _),
+-- 
+2.54.0 (Apple Git-157)
+

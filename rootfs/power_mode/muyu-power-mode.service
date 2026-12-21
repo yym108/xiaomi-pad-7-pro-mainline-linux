@@ -1,0 +1,13 @@
+[Unit]
+Description=Xiaomi Pad 7 Pro (SM8635) Hardware Power & Performance Mode Daemon
+After=local-fs.target hexagonrpcd-muyu.service iio-sensor-proxy.service
+Wants=hexagonrpcd-muyu.service iio-sensor-proxy.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/muyu-power-mode.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

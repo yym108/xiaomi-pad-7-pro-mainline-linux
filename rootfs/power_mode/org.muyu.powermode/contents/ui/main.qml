@@ -21,6 +21,7 @@ PlasmoidItem {
     property bool rotationLock: false
     property bool autoBrightness: false
     property bool autoKbdBacklight: false
+    property bool keepAwake: false
     property bool openedByTouch: false
     property bool mouseHovered: false
     property bool online: false
@@ -48,6 +49,7 @@ PlasmoidItem {
                         root.rotationLock = !!d.rotation_lock;
                         root.autoBrightness = !!d.auto_brightness;
                         root.autoKbdBacklight = !!d.auto_kbd_backlight;
+                        root.keepAwake = !!d.keep_awake;
                         root.online = true;
                     } catch (e) {}
                 } else {
@@ -76,6 +78,7 @@ PlasmoidItem {
     function setRotationLock(on) { sendApi("/rotation_lock?v=" + (on ? "on" : "off")); }
     function setAutoBrightness(on) { sendApi("/auto_brightness?v=" + (on ? "on" : "off")); }
     function setAutoKbdBacklight(on) { sendApi("/auto_kbd_backlight?v=" + (on ? "on" : "off")); }
+    function setKeepAwake(on) { sendApi("/keep_awake?v=" + (on ? "on" : "off")); }
 
     function modeIcon(m) {
         if (m === "save") return "battery-profile-powersave";
@@ -115,7 +118,7 @@ PlasmoidItem {
     toolTipSubText: {
         if (!root.mouseHovered) return "";
         if (!online) return "功耗控制服务未运行";
-        return powerTitle() + " " + powerValue() + " · CPU " + cpuPct + "% · 内存 " + memUsedGb.toFixed(1) + "/" + memTotalGb.toFixed(1) + " GB · SoC " + cpuTemp.toFixed(1) + "°C";
+        return powerTitle() + " " + powerValue() + " · CPU " + cpuPct + "% · 内存 " + memUsedGb.toFixed(1) + "/" + memTotalGb.toFixed(1) + " GB · SoC " + cpuTemp.toFixed(1) + "°C" + (keepAwake ? " · ☕保活中" : "");
     }
 
     compactRepresentation: Item {
@@ -149,16 +152,16 @@ PlasmoidItem {
             }
 
             PlasmaComponents.Label {
-                text: root.online ? root.shortLabel(root.mode) : "功耗"
+                text: root.online ? (root.shortLabel(root.mode) + (root.keepAwake ? " ☕" : "")) : "功耗"
                 font.pixelSize: Math.max(11, Kirigami.Theme.smallFont.pixelSize)
-                font.bold: root.mode === "perf"
+                font.bold: root.mode === "perf" || root.keepAwake
             }
         }
     }
 
     fullRepresentation: Item {
         Layout.minimumWidth: Kirigami.Units.gridUnit * (root.largeUi ? 23 : 18)
-        Layout.minimumHeight: Kirigami.Units.gridUnit * (root.largeUi ? 30 : 23)
+        Layout.minimumHeight: Kirigami.Units.gridUnit * (root.largeUi ? 33 : 26)
         Layout.preferredWidth: Layout.minimumWidth
         Layout.preferredHeight: Layout.minimumHeight
 
@@ -314,6 +317,18 @@ PlasmoidItem {
                 PlasmaComponents.Switch {
                     checked: root.autoKbdBacklight
                     onToggled: root.setAutoKbdBacklight(checked)
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                PlasmaComponents.Label {
+                    text: "☕ 后台保活（息屏不休眠）"
+                    Layout.fillWidth: true
+                }
+                PlasmaComponents.Switch {
+                    checked: root.keepAwake
+                    onToggled: root.setKeepAwake(checked)
                 }
             }
         }

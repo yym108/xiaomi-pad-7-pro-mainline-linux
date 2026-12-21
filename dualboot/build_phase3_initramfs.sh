@@ -137,8 +137,8 @@ setup_usb_gadget() {
 setup_usb_gadget
 
 for i in 1 2 3 4 5 6 7 8 9 10; do
-    [ -e /dev/ttyGS0 ] && break
-    sleep 0.3 2>/dev/null || sleep 1
+    [ -d /sys/class/net/usb0 ] && break
+    sleep 0.2 2>/dev/null || sleep 1
 done
 
 ip link set lo up 2>/dev/null || true
@@ -158,10 +158,7 @@ DHCP
     udhcpd /etc/udhcpd.conf 2>/dev/null || true
 fi
 
-# Keep UFS link stable across s2idle/deep suspend
-for f in /sys/devices/platform/soc@0/*ufshc*/spm_lvl /sys/bus/platform/devices/*ufshc*/spm_lvl; do
-    [ -w "$f" ] && echo 1 > "$f" 2>/dev/null || true
-done
+# UFS spm_lvl/rpm_lvl are set natively to UFS_PM_LVL_5 in drivers/ufs/host/ufs-qcom.c
 
 # Auto-boot persistent Ubuntu rootfs from UFS PARTNAME=linux if present
 LINUX_DEV=""

@@ -23,7 +23,7 @@
 
 ## ✨ Highlights
 
-- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **33 self-contained patches** ([`kernel/patches/0001`–`0033`](kernel/patches/)) rather than a downstream Android kernel fork.
+- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **36 self-contained patches** ([`kernel/patches/0001`–`0036`](kernel/patches/)) rather than a downstream Android kernel fork.
 - **Non-Destructive A/B Dual-Boot + One-Tap Switching**:
   - Modern Android tablets ship with two independent A/B boot slots (originally designed for seamless OTA updates). This setup leaves **stock HyperOS 100% untouched on Slot A** as a permanent fallback, while running **Arch Linux ARM + KDE Plasma 6** from **Slot B** and a dedicated `80 GiB` partition.
   - **HyperOS → Linux**: Tap the Quick Settings Tile (**切换 Arch Linux**) to cold-boot straight into desktop Linux.
@@ -45,23 +45,24 @@
 
 | Subsystem | Hardware / Chip | Status | Notes |
 | --- | --- | :---: | --- |
-| **SoC / Clocks / Bus** | Qualcomm SM8635 (`cliffs`) | ✅ Working | GCC, RPMh, TLMM, IOMMU, UFS, 3-cluster CPU passive thermal throttling (`75/78°C` `cpufreq` cooling maps) & `zstd` ZRAM |
+| **SoC / Clocks / Bus** | Qualcomm SM8635 (`cliffs`) | ✅ Working | GCC, RPMh, TLMM, IOMMU, UFS deep sleep (`spm_lvl=5` / `rpm_lvl=5`), 3-cluster CPU passive thermal throttling (`75/78°C` `cpufreq` cooling maps) & `zstd` ZRAM |
 | **Display** | 3200×2136 (3:2) @ 120Hz Dual-DSI DSC 1.1 | ✅ Working | 4nm PHY sync, dual KTZ8866 backlights |
 | **GPU** | Adreno 735 (`gen71100`) | ✅ Working | Mesa Freedreno + Vulkan (`vulkan-freedreno`), smooth KDE 6 Wayland |
 | **Touchscreen** | Novatek NT36532 (SPI TDDI) | ✅ Working | Multi-touch, normal blank/resume recovery |
 | **Focus Pen (`P81c`)** | NT36532 THP + BLE L2CAP ATT | ✅ Working | 8192-level pressure, 70° tilt, 3 side buttons, hover-click, auto alias |
-| **Pen Qi Charging** | Qualcomm PMIC GLINK OEM | ✅ Working | Auto-charge on attach, `pen_soc` & power telemetry, KDE 6 Plasmoid |
+| **Pen Qi Charging** | Qualcomm PMIC GLINK OEM | ✅ Working | Auto-charge on attach, `pen_soc` & power telemetry, KDE 6 Plasmoid, anti-magnetic-case auto-retrigger |
 | **Magnetic Keyboard** | Nanosic WN8030 (I2C) + WN8012 | ✅ Working | Full keyboard, touchpad, 100-level backlight, media keys, lid sleep, QTEE MiAuth |
 | **Wi-Fi / Bluetooth** | Qualcomm WCN7850 | ✅ Working | Wi-Fi 7 (`ath12k`) + Bluetooth 5.4 (`hci_qca`), S3 suspend/resume BT deadlock fixed |
 | **Audio Speakers** | Quad AW88261 + AudioReach | ✅ Working | `QUINARY_MI2S_RX`, PipeWire + WirePlumber + UCM2 |
 | **Internal Microphones** | WCD9395 (`AMIC1 + AMIC3`) + SoundWire `swr2` | 🔧 Pending Listening Check | Hardware path & AudioReach `TX_CODEC_DMA_TX_3` / UCM2 wired (`<&swr2 1>`), loopback signal verified; awaiting human playback check |
 | **Rear Camera** | 50MP Samsung `S5KJN1` + SM8635 CAMSS | ✅ Working | `4080×3072 @ 30fps` color output via `libcamera` SoftISP + `kamoso` photo/video |
-| **ADSP SSC Sensors** | `lsm6dso` Accel / `stk3bcx` ALS / `qmc6308` Compass | ✅ Working | Patched `hexagonrpcd` + `iio-sensor-proxy`; KDE panel widget adds rotation lock, smooth auto-brightness & ambient keyboard backlight |
+| **Front Camera** | 32MP OmniVision `OV32D40` + SM8635 CAMSS | ✅ Working | Custom mainline V4L2 driver + `CAM_CC_CAMNOC_AXI_NRT_CLK` & `CSIPHY4` AON mux; cold-start verified at `3264×1836 @ 30fps`, `3264×2448 @ 30fps`, `6528×4896 (32MP) @ 10fps` color with front/rear switching |
+| **ADSP SSC Sensors** | `lsm6dso` Accel / `stk3bcx` ALS / `qmc6308` Compass | ✅ Working | Patched `hexagonrpcd` (auto-restart on resume) + `iio-sensor-proxy`; KDE panel widget adds rotation lock, smooth auto-brightness (KDE `DimDisplay`-aware), ambient KB backlight, dynamic display idle timeouts & Keep-Awake (screen-off, no sleep) toggle |
 | **USB-C / DisplayPort** | QMP PHY + WCD9395 USBSS | ✅ Working | USB3, USB gadget networking (`172.16.42.1`), `ttyGS0` serial, DP0 AltMode |
 | **Video Decode/Encode** | Qualcomm Iris VPU 3.3 (2-pipe) | ✅ Working | V4L2 M2M + `qcom-va-driver` zero-copy VA-API (4K60 H.264/HEVC 8&10-bit/VP9/AV1 ~135–198 FPS, 1080p60 encode ~345 FPS) |
 | **Battery / Power** | `qcom-battmgr` / PMIC GLINK | ✅ Working | Fuel gauge, USB/wireless telemetry, fixed `current_now` sign (KDE charging icon works); auto-unlocks **Xiaomi 67W `PD_PPS` + dual 2:1 charge pumps** (`apdo_max=67W`, `icl=6.10A`, screen-on benchmark **28%→100% in 58 min** / `Full` 62.9 min, low-SOC peak net **`+35.92W`** / `9.10A`, max battery temp **`37.2°C`**), with 24W standard PD fallback; verified safe **0% empty-battery shutdown → red LED pre-charge → ABL slow-charge → auto-boot Slot B Linux & 67W fast charge** recovery |
 | **Side Power-Button Fingerprint** | FPC Capacitive + QTEE `fpcmuy` TA | ⚠️ Experimental (Unstable) | Brought up `vreg_l15b_3p3` + `GPIO 55/117` + KeyMint/Gatekeeper HAT enrollment, encrypted template storage, and native `net.reactivated.Fprint` D-Bus daemon ([`userspace/muyu-fprintd/`](userspace/muyu-fprintd/)) for KDE 6 lockscreen & `sudo`; still unstable in daily use — keep password login as fallback |
-| **Front Camera / Haptics** | 32MP Front (likely `OV32D`), etc. | ⏳ Not Yet | Front sensor lacks mainline V4L2 driver; haptics motor not yet brought up |
+| **Haptics** | — | ⏳ Not Yet | Linear haptic motor not yet brought up |
 | **IR Blaster** | — | ⏳ Not Yet | Does anyone really use a tablet as a TV remote? 😂 |
 
 ---
@@ -76,11 +77,12 @@
 - [x] **Stock Charger Fast-Charging Benchmark**: Verified with the stock Xiaomi 67W charger under mainline Linux — negotiates standard USB-PD `9V / 1.5A` (`12.4W` peak USB input, `~5.8W` net battery charge with screen on, `27.6→29.0°C`; proprietary PPS charge pump is not active).
 - [x] **Higher-Wattage PD / Xiaomi 67W Fast Charging & Empty-Battery Recovery**: Automatically authenticates the stock dual-cell battery (`XM_PROP_AUTHENTIC` / `SLAVE_AUTHENTIC`) and sends `XM_PROP_VDM_CMD_VERIFIED (0x19)` + `pd_verified (0x1f)` over PMIC GLINK to unlock **Xiaomi 67W `PD_PPS` (`11V/6.1A` APDO + dual SMB1393 2:1 charge pumps)** — full screen-on benchmark **28% → 100% in 58.0 min** (`Full` cutoff `62.9 min`, 28%→80% in `39.2 min`), **`+35.92W`** peak net battery charge (`9.10A @ 3.95V` at 5% SOC), steady `~24W` avg / `~29W` peak across 40%–80%, and max battery temp **`37.2°C`**; verified full **0% auto-shutdown → hardware red-LED pre-charge (~2 min) → ABL slow-charge (~7–8 min) → auto-boot straight into Slot B Linux with 67W `PD_PPS` restored within 10s**; automatic `input_suspend` AICL unlock (`9V/3A`, `~24W`) for standard 3rd-party USB-PD chargers, plus inverted `BATT_CURR_NOW` sign fix for UPower / KDE.
 - [x] **CPU Thermal Throttling & ZRAM OOM Protection**: Added `#cooling-cells = <2>` on `cpu0`–`cpu7` with passive thermal trips (`75°C / 78°C / 78°C`) bound to `cpufreq-cpu0/3/7`, built-in `CONFIG_ZRAM` + `zstd`, and 6 GiB ZRAM userspace setup to prevent OOM during heavy builds/test suites.
-- [ ] **Deep Sleep Overnight Tuning**: Verified ~10% battery drain over 9h screen-off in power-save mode; continue cleaning up the UFS `hibern8 exit failed` resume warning.
-- [ ] **Tablet Mode (Folded Keyboard Disable)**: Hook up the rear hall sensor to disable keyboard/touchpad input when folded 360° behind the tablet.
+- [x] **Front 32MP Camera (`OV32D40`)**: Added mainline `ov32d40` sensor driver, `GCC_QUPV3_WRAP2_S0_CLK` / `qup1_se0` / `CSIPHY4` AON mux, and VFE `camnoc_nrt_axi` clock; cold-start verified at `3264×1836 @ 30fps`, `3264×2448 @ 30fps`, and `6528×4896 @ 10fps` color with clean front/rear switching.
+- [x] **UFS Deep Sleep (`spm_lvl=5` / `rpm_lvl=5`)**: Enabled `UFS_PM_LVL_5` natively in `drivers/ufs/host/ufs-qcom.c` and removed initramfs `spm_lvl=1` override.
+- [ ] **Advanced Low-Power Offload**: Audited WCN7850 hardware WoWLAN, Nanosic keyboard wake, and NT36532 LPWG double-tap wake; ready to enable on demand.
+- [ ] **Tablet Mode (Folded Keyboard Disable)**: Rear hall sensor (`GPIO 100` → `SW_TABLET_MODE`) wired in DTS; awaiting physical 360° fold verification.
 - [ ] **Long-Term Stability Testing**: Extended soak testing under load, repeated suspend/resume cycles, and external DisplayPort monitors.
 - [ ] **Side Fingerprint Stability Tuning**: End-to-end `fpcmuy` QTEE + KeyMint/Gatekeeper HAT enrollment/verification and [`muyu-fprintd`](userspace/muyu-fprintd/) D-Bus daemon are working experimentally, but still unstable in daily use; continue hardening suspend/resume recovery and lockscreen UX.
-- [ ] **Front 32MP Camera**: Evaluate front camera (likely `OV32D`) bring-up as mainline support matures.
 
 ---
 
@@ -107,7 +109,7 @@ For complete step-by-step instructions covering firmware extraction, mainline ke
 │   ├── images/                           # Documentation screenshots
 │   └── device-info/                      # Stock 6.1 kernel config reference
 ├── kernel/                               # Mainline Linux 7.4-rc3 kernel build & patch series
-│   ├── patches/                          # 33 mainline Linux 7.4-rc3 patches (0001..0033)
+│   ├── patches/                          # 36 mainline Linux 7.4-rc3 patches (0001..0036)
 │   ├── Dockerfile                        # Native ARM64 GCC build container
 │   ├── build_kernel.sh                   # Kernel build helper
 │   ├── build_initramfs.sh                # Minimal initramfs builder

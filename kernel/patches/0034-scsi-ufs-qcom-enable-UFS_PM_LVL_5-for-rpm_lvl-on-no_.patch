@@ -1,0 +1,29 @@
+From 6c760d4cfd324b5c014ed12713b731b410da22b5 Mon Sep 17 00:00:00 2001
+From: yym <183073514+yym108@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 23:45:58 +0800
+Subject: [PATCH 34/36] scsi: ufs: qcom: enable UFS_PM_LVL_5 for rpm_lvl on
+ no_phy_retention
+
+---
+ drivers/ufs/host/ufs-qcom.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 67c2a3b95..ad3b02e1d 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1687,8 +1687,10 @@ static int ufs_qcom_init(struct ufs_hba *hba)
+ 		dev_warn(dev, "%s: failed to configure the testbus %d\n",
+ 				__func__, err);
+ 
+-	if (drvdata && drvdata->no_phy_retention)
++	if (drvdata && drvdata->no_phy_retention) {
+ 		hba->spm_lvl = UFS_PM_LVL_5;
++		hba->rpm_lvl = UFS_PM_LVL_5;
++	}
+ 
+ 	return 0;
+ 
+-- 
+2.54.0 (Apple Git-157)
+

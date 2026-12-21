@@ -23,7 +23,7 @@
 
 ## ✨ 项目亮点
 
-- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **33 个清晰独立的补丁**（[`kernel/patches/0001`–`0033`](kernel/patches/)），便于后续跟进新版本内核。
+- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **36 个清晰独立的补丁**（[`kernel/patches/0001`–`0036`](kernel/patches/)），便于后续跟进新版本内核。
 - **不破坏原厂系统的无损双系统 + 一键双向切换**：
   - 小米平板 7 Pro 硬件自带 A/B 两套独立的启动分区（原本用于系统无缝 OTA 更新）。本方案把原厂 **HyperOS 完整留在主槽位（Slot A）不动**，把 **Arch Linux ARM + KDE Plasma 6** 装在副槽位（Slot B）以及独立的 `80 GiB` 分区里，两套系统互不干扰，随时有原厂系统兜底。
   - **HyperOS → Linux**：下拉控制中心点击快捷磁贴「切换 Arch Linux」，直接重启冷启动进入桌面 Linux。
@@ -45,23 +45,24 @@
 
 | 子系统 | 硬件 / 芯片 | 状态 | 说明 |
 | --- | --- | :---: | --- |
-| **SoC / 时钟 / 总线** | Qualcomm SM8635 (`cliffs`) | ✅ 正常 | GCC、RPMh、TLMM、IOMMU、UFS、CPU 三簇被动温控降频（`75/78°C` `cpufreq` cooling maps）与 `zstd` ZRAM |
+| **SoC / 时钟 / 总线** | Qualcomm SM8635 (`cliffs`) | ✅ 正常 | GCC、RPMh、TLMM、IOMMU、UFS 深度休眠（`spm_lvl=5` / `rpm_lvl=5`）、CPU 三簇被动温控降频（`75/78°C` `cpufreq` cooling maps）与 `zstd` ZRAM |
 | **屏幕显示** | 3200×2136 (3:2) @ 120Hz 双 DSI DSC 1.1 | ✅ 正常 | 4nm PHY 同步、双 KTZ8866 背光 |
 | **GPU 图形加速** | Adreno 735 (`gen71100`) | ✅ 正常 | Mesa Freedreno + Vulkan（`vulkan-freedreno`），KDE 6 Wayland 流畅渲染 |
 | **触摸屏** | Novatek NT36532 (SPI TDDI) | ✅ 正常 | 多点触控，息屏/休眠唤醒正常 |
 | **焦点触控笔（`P81c`）** | NT36532 THP + BLE L2CAP ATT | ✅ 正常 | 8192 级压感、70° 倾角、三侧键、悬停直触 |
-| **触控笔磁吸无线充** | Qualcomm PMIC GLINK OEM | ✅ 正常 | 吸附自动充、电量 `pen_soc`、功率遥测、KDE 6 面板小组件 |
+| **触控笔磁吸无线充** | Qualcomm PMIC GLINK OEM | ✅ 正常 | 吸附自动充、电量 `pen_soc`、功率遥测、KDE 6 面板小组件；支持第三方磁吸壳防干扰自动复充 |
 | **磁吸键盘 & 触控板** | Nanosic WN8030 (I2C) + WN8012 | ✅ 正常 | 全键位、多点触控板、100 级背光、多媒体键、合盖息屏、QTEE MiAuth |
 | **Wi-Fi / 蓝牙** | Qualcomm WCN7850 | ✅ 正常 | Wi-Fi 7（`ath12k`）+ 蓝牙 5.4（`hci_qca`），已根治 S3 深睡蓝牙 D 状态死锁与唤醒卡顿 |
 | **音频外放** | 四扬声器 AW88261 + AudioReach | ✅ 正常 | `QUINARY_MI2S_RX`，PipeWire + WirePlumber + UCM2 |
 | **内置麦克风** | WCD9395（`AMIC1 + AMIC3`）+ SoundWire `swr2` | 🔧 待实听验收 | 硬件链路与 AudioReach `TX_CODEC_DMA_TX_3` / UCM2 已打通（`<swr2 1>`），实测环回有信号，待亲耳试听验收音质与增益 |
 | **后置摄像头** | 50MP Samsung `S5KJN1` + SM8635 CAMSS | ✅ 正常 | `4080×3072 @ 30fps` 彩色直出（`libcamera` SoftISP + `kamoso` 拍照/录像） |
-| **ADSP 传感器** | `lsm6dso` 加速度 / `stk3bcx` 光感 / `qmc6308` 磁力计 | ✅ 正常 | 补丁版 `hexagonrpcd` + `iio-sensor-proxy`；状态栏小组件集成旋转锁、平滑自动亮度与环境键盘背光 |
+| **前置摄像头** | 32MP OmniVision `OV32D40` + SM8635 CAMSS | ✅ 正常 | 自研主线 V4L2 驱动 + `CAM_CC_CAMNOC_AXI_NRT_CLK` / `CSIPHY4` AON 复用；冷启实测 `3264×1836 @ 30fps`、`3264×2448 @ 30fps`、`6528×4896 (32MP) @ 10fps` 彩色直出，前后摄切换正常 |
+| **ADSP 传感器** | `lsm6dso` 加速度 / `stk3bcx` 光感 / `qmc6308` 磁力计 | ✅ 正常 | 补丁版 `hexagonrpcd`（休眠自动重启）+ `iio-sensor-proxy`；状态栏小组件集成旋转锁、平滑自动亮度（兼容 KDE `DimDisplay` 防卡暗）、环境键盘背光、动态息屏时长及「☕ 后台保活（息屏不休眠）」开关 |
 | **USB-C / 视频输出** | QMP PHY + WCD9395 USBSS | ✅ 正常 | USB3、USB 调试网卡（`172.16.42.1`）、`ttyGS0` 串口、DP0 AltMode |
 | **视频硬解 / 编码** | Qualcomm Iris VPU 3.3 (2-pipe) | ✅ 正常 | V4L2 M2M + `qcom-va-driver` VA-API 零拷贝（4K60 H.264/HEVC 8&10-bit/VP9/AV1 ~135–198 FPS，1080p60 硬编 ~345 FPS） |
 | **电池 / 供电** | `qcom-battmgr` / PMIC GLINK | ✅ 正常 | 电量计、USB/无线电源状态、已修充电电流符号（KDE 充电图标正常）；自动解锁**小米原厂 67W `PD_PPS` + 双电荷泵快充**（`apdo_max=67W`、`icl=6.10A`，亮屏实测 **28%→100% 耗时 58 分钟** / `Full` 62.9 分钟，低电量峰值净充 **`+35.92W`** / `9.10A`，全程电池最高仅 **`37.2°C`**，非小米头自动回落 24W 标准 PD）；已实测**空电自动关机 → 红灯预充 → ABL 慢充抬压 → 自动开机进 Linux 并秒握 67W 快充**无损恢复 |
 | **侧边电源键指纹** | FPC 电容指纹 + QTEE `fpcmuy` TA | ⚠️ 实验性（尚不稳定） | 已打通 `vreg_l15b_3p3` + `GPIO 55/117` + KeyMint/Gatekeeper HAT 录入、加密模板持久化与原生 `net.reactivated.Fprint` D-Bus 守护进程（[`userspace/muyu-fprintd/`](userspace/muyu-fprintd/)），可配合 KDE 6 锁屏与 `sudo` 使用，但目前尚不稳定，建议保留密码兜底 |
-| **前置摄像头 / 马达** | 32MP 前摄（疑似 `OV32D`）等 | ⏳ 未适配 | 前摄暂缺主线 V4L2 驱动，线性马达暂未点亮 |
+| **线性马达** | — | ⏳ 未适配 | 线性马达暂未点亮 |
 | **红外遥控** | — | ⏳ 未适配 | 不是真有人用平板红外遥控吗 😂 |
 
 ---
@@ -76,11 +77,12 @@
 - [x] **原厂充电器充电功率测试**：已实测小米原厂 67W 充电器在主线 Linux 下握手标准 USB-PD `9V / 1.5A`（USB 输入峰值 `12.4W`，亮屏电池净充 `~5.8W`，电池温升温和 `27.6→29.0°C`；未启用小米私有 PPS 电荷泵快充）。
 - [x] **突破 12W PD 限流 / 小米 67W 满血快充与空电冷启验证**：通过 PMIC GLINK 自动下发原厂双电芯认证（`XM_PROP_AUTHENTIC` / `SLAVE_AUTHENTIC`）+ 小米 UVDM 认证（`XM_PROP_VDM_CMD_VERIFIED (0x19)` + `pd_verified (0x1f)`），已成功在主线 Linux 下点亮**小米原厂 67W `PD_PPS`（`11V/6.1A` APDO + 双 SMB1393 2:1 电荷泵均流）**；亮屏开机实测 **28% → 100% 用时 58 分钟**（`Full` 停充 `62.9 min`，28%→80% 仅 `39.2 min`），5% 低电量峰值电池净充 **`+35.92W`**（`9.10A @ 3.95V`），40%–80% 稳态均值 `~24W` / 峰值 `~29W`，全程电池最高仅 **`37.2°C`**；并已通过**空电自动关机 → 红灯硬件预充（~2 min）→ ABL 慢充抬压（~7–8 min）→ 自动开机进入 Slot B 主线 Linux 并 10 秒内恢复 67W `PD_PPS` 快充**全链路无损验证；非小米普通 PD 头自动通过 `input_suspend` 脉冲解锁满血 `9V/3A`（`~24W`）；同时修复了 `BATT_CURR_NOW` 符号反置导致的 KDE 电池充电图标异常。
 - [x] **高负载温控与内存防 OOM 优化**：在 DTS 中为 `cpu0`–`cpu7` 补齐 `#cooling-cells = <2>` 及三簇被动温控降频策略（`75°C / 78°C / 78°C` 绑定 `cpufreq-cpu0/3/7`），内核内置 `CONFIG_ZRAM` + `zstd` 压缩后端，用户态默认配置 6 GiB ZRAM 防止编译/全量单测 OOM。
-- [ ] **深度休眠（`deep`）续航调优**：已实测省电模式息屏 9 小时掉电约 10%，后续继续排查并消除 UFS `hibern8 exit failed` 告警。
-- [ ] **平板模式（键盘 360° 反折防误触）**：接入背部霍尔传感器在反折状态下自动禁用键鼠输入。
+- [x] **前置 32MP 摄像头（`OV32D40`）**：新增主线 `ov32d40` 驱动、补齐 `GCC_QUPV3_WRAP2_S0_CLK` / `qup1_se0` / `CSIPHY4` AON mux 与 VFE `camnoc_nrt_axi` 时钟，冷启验证 `3264×1836 @ 30fps`、`3264×2448 @ 30fps`、`6528×4896 @ 10fps` 彩色直出，前后摄无缝切换。
+- [x] **UFS 深度休眠（`spm_lvl=5` / `rpm_lvl=5`）**：在 `drivers/ufs/host/ufs-qcom.c` 原生启用 `UFS_PM_LVL_5` 并移除 initramfs 的 `spm_lvl=1` 覆写，休眠功耗与唤醒恢复稳定。
+- [ ] **深度休眠（`deep`）进阶低功耗卸载**：已完成 WCN7850 硬件 WoWLAN、Nanosic 键盘唤醒、NT36532 双击亮屏（LPWG）调研，后续按需开启。
+- [ ] **平板模式（键盘 360° 反折防误触）**：背部霍尔传感器（`GPIO 100` → `SW_TABLET_MODE`）已接入 DTS，待实机反折验证。
 - [ ] **长时间稳定性验证**：覆盖高负载、频繁休眠唤醒、外接 DP 显示器等场景的持续稳定性测试。
 - [ ] **侧边指纹识别稳定性优化**：已实现 `fpcmuy` QTEE + KeyMint/Gatekeeper HAT 录入/验证及 [`muyu-fprintd`](userspace/muyu-fprintd/) D-Bus 守护进程，当前使用尚不稳定，后续继续打磨深睡唤醒恢复与锁屏交互体验。
-- [ ] **前置 32MP 摄像头**：前摄（疑似 `OV32D`）视主线驱动进展评估适配。
 
 ---
 
@@ -107,7 +109,7 @@
 │   ├── images/                           # 文档展示截图
 │   └── device-info/                      # 原厂 6.1 内核配置参考
 ├── kernel/                               # 主线 Linux 7.4-rc3 内核构建与补丁集
-│   ├── patches/                          # 33 个主线 Linux 7.4-rc3 补丁 (0001..0033)
+│   ├── patches/                          # 36 个主线 Linux 7.4-rc3 补丁 (0001..0036)
 │   ├── Dockerfile                        # 原生 ARM64 GCC 内核编译容器
 │   ├── build_kernel.sh                   # 内核构建脚本
 │   ├── build_initramfs.sh                # 最小 initramfs 构建脚本

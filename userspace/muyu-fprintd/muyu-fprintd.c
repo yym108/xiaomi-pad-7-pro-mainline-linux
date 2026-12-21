@@ -529,6 +529,7 @@ static int fpc_hw_ensure_init(void) {
 static int fpc_wait_finger_down_cancellable(int timeout_ms) {
     uint8_t b[128];
     int64_t deadline = (timeout_ms > 0) ? (now_ms() + timeout_ms) : INT64_MAX;
+    bool check_level_once = true;
     while (!g_d.cancel_req) {
         fpc_irq_drain();
         memset(b, 0, sizeof(b));
@@ -537,7 +538,9 @@ static int fpc_wait_finger_down_cancellable(int timeout_ms) {
         if (r != 0) return r;
 
         struct gpio_v2_line_values v = { .mask = 1 };
-        bool already_high = (ioctl(g_d.irq_fd, GPIO_V2_LINE_GET_VALUES_IOCTL, &v) == 0 && (v.bits & 1));
+        bool already_high = check_level_once &&
+            (ioctl(g_d.irq_fd, GPIO_V2_LINE_GET_VALUES_IOCTL, &v) == 0 && (v.bits & 1));
+        check_level_once = false;
         if (!already_high) {
             int rem = -1;
             if (timeout_ms > 0) {
@@ -554,7 +557,8 @@ static int fpc_wait_finger_down_cancellable(int timeout_ms) {
         r = fpc_cmd(10, 11, b);
         if (r > 0) return 0;
         if (r < 0) return r;
-        usleep(10000);
+        struct pollfd pfd = { .fd = g_d.cancel_fd, .events = POLLIN };
+        if (poll(&pfd, 1, 150) > 0) return -ECANCELED;
     }
     return -ECANCELED;
 }
