@@ -94,6 +94,7 @@ PlasmoidItem {
 
     function powerTitle() {
         if (batStatus === "Charging") return "充电功率";
+        if (batStatus === "NotCharging") return "供电不足";
         if (batStatus === "Full") return "已充满";
         return "实时功耗";
     }
@@ -101,7 +102,7 @@ PlasmoidItem {
     function powerValue() {
         var w = Math.abs(batWatts).toFixed(1) + " W";
         if (batStatus === "Charging") return "+" + w;
-        if (batStatus === "Discharging") return "-" + w;
+        if (batStatus === "Discharging" || batStatus === "NotCharging") return "-" + w;
         return w;
     }
 

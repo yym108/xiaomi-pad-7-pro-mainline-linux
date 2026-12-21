@@ -433,16 +433,33 @@ def read_mem_gb() -> tuple[float, float]:
 
 
 def read_battery_power() -> tuple[str, float, float]:
-    status = "Unknown"
+    raw_status = "Unknown"
     try:
-        status = (BAT_BASE / "status").read_text().strip()
+        raw_status = (BAT_BASE / "status").read_text().strip()
     except Exception:
         pass
     uv = read_int(BAT_BASE / "voltage_now", 0)
     ua = read_int(BAT_BASE / "current_now", 0)
-    watts = round(abs(uv * ua) / 1e12, 1)
-    if status == "Discharging":
-        watts = -watts
+    watts_mag = round(abs(uv * ua) / 1e12, 1)
+    # qcom-battmgr reports status="Charging" whenever USB is online, even if
+    # input power is lower than system draw (negative current_now = net drain).
+    if raw_status == "Full":
+        status = "Full"
+        watts = 0.0 if abs(ua) < 50000 else round((uv * ua) / 1e12, 1)
+    elif ua < -50000:
+        status = "NotCharging" if raw_status == "Charging" else "Discharging"
+        watts = -watts_mag
+    elif ua > 50000:
+        status = "Charging"
+        watts = watts_mag
+    else:
+        status = raw_status
+        if raw_status == "Discharging":
+            watts = -watts_mag
+        elif raw_status == "NotCharging":
+            watts = 0.0
+        else:
+            watts = watts_mag
     bat_temp = round(read_int(BAT_BASE / "temp", 0) / 10.0, 1) if (BAT_BASE / "temp").exists() else 0.0
     return status, watts, bat_temp
 
