@@ -11,6 +11,11 @@
 > [!WARNING]
 > **Early-Stage Stability Notice**: This port was only recently brought up on real hardware. Long-term stability is not yet proven, and many features still need broader testing. Features marked as working reflect short-term verification after boot.
 
+> [!IMPORTANT]
+> **HyperOS 3 Firmware Baseline & API-First Policy**:
+> - **Firmware Baseline (HyperOS 3)**: All kernel patches, device trees, and extracted proprietary firmware integrations (TrustZone / ADSP / Vendor / sensors / fast-charge / pen wireless charging) are developed and verified against **HyperOS 3** stock firmware. On an A/B dual-boot setup, **disable automatic OTA updates and do not upgrade to HyperOS 4 blindly**: seamless A/B OTA updates write to the inactive `Slot B` and overwrite the Linux boot slot, and major firmware/ARB updates may break PSCI, ADSP sensors, or Xiaomi OEM power/charging protocols.
+> - **API-First for Future Features (No Guaranteed Prebuilt UI)**: Because desktop environments and themes vary widely across users, future hardware integrations and system features will **primarily expose clean backend interfaces** (local HTTP/JSON APIs, CLI tools, D-Bus, sysfs, and systemd services) and **may no longer ship or maintain prebuilt GUI widgets/panels**, allowing you to wire them into your preferred desktop or theme freely.
+
 ---
 
 ## 📸 Screenshots
