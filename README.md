@@ -28,7 +28,7 @@
 
 ## ✨ 项目亮点
 
-- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **36 个清晰独立的补丁**（[`kernel/patches/0001`–`0036`](kernel/patches/)），便于后续跟进新版本内核。
+- **纯净主线 Linux `7.4.0-rc3`**：并非基于 Android 下游内核魔改，而是直接在官方主线 Linux 上整理出 **39 个清晰独立的补丁**（[`kernel/patches/0001`–`0039`](kernel/patches/)），便于后续跟进新版本内核。
 - **不破坏原厂系统的无损双系统 + 一键双向切换**：
   - 小米平板 7 Pro 硬件自带 A/B 两套独立的启动分区（原本用于系统无缝 OTA 更新）。本方案把原厂 **HyperOS 完整留在主槽位（Slot A）不动**，把 **Arch Linux ARM + KDE Plasma 6** 装在副槽位（Slot B）以及独立的 `80 GiB` 分区里，两套系统互不干扰，随时有原厂系统兜底。
   - **HyperOS → Linux**：下拉控制中心点击快捷磁贴「切换 Arch Linux」，直接重启冷启动进入桌面 Linux。
@@ -51,7 +51,7 @@
 | 子系统 | 硬件 / 芯片 | 状态 | 说明 |
 | --- | --- | :---: | --- |
 | **SoC / 时钟 / 总线** | Qualcomm SM8635 (`cliffs`) | ✅ 正常 | GCC、RPMh、TLMM、IOMMU、UFS 深度休眠（`spm_lvl=5` / `rpm_lvl=5`）、CPU 三簇被动温控降频（`75/78°C` `cpufreq` cooling maps）与 `zstd` ZRAM |
-| **屏幕显示** | 3200×2136 (3:2) @ 120Hz 双 DSI DSC 1.1 | ✅ 正常 | 4nm PHY 同步、双 KTZ8866 背光 |
+| **屏幕显示** | 3200×2136 (3:2) @ 120Hz 双 DSI DSC 1.1 | ✅ 正常 | 4nm PHY 同步、双 KTZ8866 背光、启动时自动识别天马 / 华星面板 |
 | **GPU 图形加速** | Adreno 735 (`gen71100`) | ✅ 正常 | Mesa Freedreno + Vulkan（`vulkan-freedreno`），KDE 6 Wayland 流畅渲染 |
 | **触摸屏** | Novatek NT36532 (SPI TDDI) | ✅ 正常 | 多点触控，息屏/休眠唤醒正常 |
 | **焦点触控笔（`P81c`）** | NT36532 THP + BLE L2CAP ATT | ✅ 正常 | 8192 级压感、70° 倾角、三侧键、悬停直触 |
@@ -114,7 +114,7 @@
 │   ├── images/                           # 文档展示截图
 │   └── device-info/                      # 原厂 6.1 内核配置参考
 ├── kernel/                               # 主线 Linux 7.4-rc3 内核构建与补丁集
-│   ├── patches/                          # 36 个主线 Linux 7.4-rc3 补丁 (0001..0036)
+│   ├── patches/                          # 39 个主线 Linux 7.4-rc3 补丁 (0001..0039)
 │   ├── Dockerfile                        # 原生 ARM64 GCC 内核编译容器
 │   ├── build_kernel.sh                   # 内核构建脚本
 │   ├── build_initramfs.sh                # 最小 initramfs 构建脚本

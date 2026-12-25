@@ -1,0 +1,118 @@
+From f6e37d2d3cdbfb55825029e57f16dbb5578dc487 Mon Sep 17 00:00:00 2001
+From: Arsenova <arsenova@a7snv.com>
+Date: Fri, 25 Dec 2026 02:19:25 +0800
+Subject: [PATCH] drm/msm/adreno: treat the Adreno 735 as part of the A740
+ generation
+
+The entry for chip ID 0x43030b00 puts the GPU into the A750 generation and
+then exempts it from most of what that implies.  What is left is wrong:
+hw_init() sets the "UBWC merged UFC request" and TP flaghint bits, no clock
+gating table is programmed, and timestamps are read from the A750's
+always-on counter.
+
+Qualcomm's driver (adreno_gpu_core_gen7_11_0 in the sm8635 modules tree
+published by LineageOS) uses the A740 clock gating and GBIF tables for this
+GPU, and sets those two register bits on gen7_9_x, the A750, only.
+
+Move it to ADRENO_7XX_GEN2 with a740_hwcg and drop the exemptions.  The
+fallback for a missing speed bin fuse stays.
+
+Tested on a 24091RPADC with Mesa 26.3.2: kmscube runs at 120 fps on the
+panel, vkmark completes, and the kernel log has no GPU errors.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gmu.c     | 19 ++++++++-----------
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c     |  2 +-
+ drivers/gpu/drm/msm/adreno/a7xx_catalog.c |  3 ++-
+ 3 files changed, 11 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+index 46b6a13101b4..47215cd91b2b 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+@@ -960,9 +960,9 @@ static int a6xx_gmu_fw_start(struct a6xx_gmu *gmu, unsigned int state)
+ 	}
+ 
+ 	/* Turn on TCM (Tightly Coupled Memory) retention */
+-	if (adreno_is_a7xx(adreno_gpu) && !adreno_is_a735(adreno_gpu))
++	if (adreno_is_a7xx(adreno_gpu))
+ 		a6xx_cx_misc_write(a6xx_gpu, REG_A7XX_CX_MISC_TCM_RET_CNTL, 1);
+-	else if (!adreno_is_a8xx(adreno_gpu) && !adreno_is_a735(adreno_gpu))
++	else if (!adreno_is_a8xx(adreno_gpu))
+ 		gmu_write(gmu, REG_A6XX_GMU_GENERAL_7, 1);
+ 
+ 	ret = a6xx_rpmh_start(gmu);
+@@ -1221,7 +1221,7 @@ static int a6xx_gmu_secure_init(struct a6xx_gpu *a6xx_gpu)
+ 	if (test_bit(GMU_STATUS_SECURE_INIT, &gmu->status))
+ 		return 0;
+ 
+-	if (adreno_is_a750_family(adreno_gpu) || adreno_is_a8xx(adreno_gpu)) {
++	if (adreno_is_a750(adreno_gpu) || adreno_is_a8xx(adreno_gpu)) {
+ 		/*
+ 		 * Assume that if qcom scm isn't available, that whatever
+ 		 * replacement allows writing the fuse register ourselves.
+@@ -1254,12 +1254,10 @@ static int a6xx_gmu_secure_init(struct a6xx_gpu *a6xx_gpu)
+ 		 * firmware, find out whether that's the case. The scm call
+ 		 * above sets the fuse register.
+ 		 */
+-		if (!adreno_is_a735(adreno_gpu)) {
+-			fuse_val = a6xx_cx_misc_read(a6xx_gpu,
+-						 REG_A7XX_CX_MISC_SW_FUSE_VALUE);
+-			adreno_gpu->has_ray_tracing =
+-				!!(fuse_val & A7XX_CX_MISC_SW_FUSE_VALUE_RAYTRACING);
+-		}
++		fuse_val = a6xx_cx_misc_read(a6xx_gpu,
++					 REG_A7XX_CX_MISC_SW_FUSE_VALUE);
++		adreno_gpu->has_ray_tracing =
++			!!(fuse_val & A7XX_CX_MISC_SW_FUSE_VALUE_RAYTRACING);
+ 	} else if (adreno_is_a740(adreno_gpu)) {
+ 		/* Raytracing is always enabled on a740 */
+ 		adreno_gpu->has_ray_tracing = true;
+@@ -1362,8 +1360,7 @@ int a6xx_gmu_resume(struct a6xx_gpu *a6xx_gpu)
+ 	enable_irq(gmu->gmu_irq);
+ 
+ 	/* Check to see if we are doing a cold or warm boot */
+-	if ((adreno_is_a7xx(adreno_gpu) && !adreno_is_a735(adreno_gpu)) ||
+-	    adreno_is_a8xx(adreno_gpu)) {
++	if (adreno_is_a7xx(adreno_gpu) || adreno_is_a8xx(adreno_gpu)) {
+ 		status = a6xx_cx_misc_read(a6xx_gpu, REG_A7XX_CX_MISC_TCM_RET_CNTL) == 1 ?
+ 			GMU_WARM_BOOT : GMU_COLD_BOOT;
+ 	} else if (gmu->legacy) {
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 5beaf29f15ac..4f7d60a91044 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -1421,7 +1421,7 @@ static int hw_init(struct msm_gpu *gpu)
+ 				  BIT(6) | BIT(5) | BIT(3) | BIT(2) | BIT(1));
+ 	}
+ 
+-	if (adreno_is_a750_family(adreno_gpu)) {
++	if (adreno_is_a750(adreno_gpu)) {
+ 		/* Disable ubwc merged UFC request feature */
+ 		gpu_rmw(gpu, REG_A6XX_RB_CMP_DBG_ECO_CNTL, BIT(19), BIT(19));
+ 
+diff --git a/drivers/gpu/drm/msm/adreno/a7xx_catalog.c b/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
+index 7cb015bf7df6..51837c6694bb 100644
+--- a/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a7xx_catalog.c
+@@ -453,7 +453,7 @@ static const struct adreno_info a7xx_gpus[] = {
+ 		.preempt_record_size = 3572 * SZ_1K,
+ 	}, {
+ 		.chip_ids = ADRENO_CHIP_IDS(0x43030b00), /* Adreno 735 (SM8635) */
+-		.family = ADRENO_7XX_GEN3,
++		.family = ADRENO_7XX_GEN2,
+ 		.fw = {
+ 			[ADRENO_FW_SQE] = "gen71100_sqe.fw",
+ 			[ADRENO_FW_GMU] = "gen71100_gmu.bin",
+@@ -467,6 +467,7 @@ static const struct adreno_info a7xx_gpus[] = {
+ 		.funcs = &a7xx_gpu_funcs,
+ 		.zapfw = "gen71100_zap.mbn",
+ 		.a6xx = &(const struct a6xx_info) {
++			.hwcg = a740_hwcg,
+ 			.protect = &a730_protect,
+ 			.pwrup_reglist = &a7xx_pwrup_reglist,
+ 			.dyn_pwrup_reglist = &a7xx_dyn_pwrup_reglist,
+-- 
+2.98.0
+
