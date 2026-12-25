@@ -28,7 +28,7 @@
 
 ## ✨ Highlights
 
-- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **39 self-contained patches** ([`kernel/patches/0001`–`0039`](kernel/patches/)) rather than a downstream Android kernel fork.
+- **Pure Mainline Linux `7.4.0-rc3`**: Built directly on upstream Linux with **40 self-contained patches** ([`kernel/patches/0001`–`0040`](kernel/patches/)) rather than a downstream Android kernel fork.
 - **Non-Destructive A/B Dual-Boot + One-Tap Switching**:
   - Modern Android tablets ship with two independent A/B boot slots (originally designed for seamless OTA updates). This setup leaves **stock HyperOS 100% untouched on Slot A** as a permanent fallback, while running **Arch Linux ARM + KDE Plasma 6** from **Slot B** and a dedicated `80 GiB` partition.
   - **HyperOS → Linux**: Tap the Quick Settings Tile (**切换 Arch Linux**) to cold-boot straight into desktop Linux.
@@ -50,7 +50,7 @@
 
 | Subsystem | Hardware / Chip | Status | Notes |
 | --- | --- | :---: | --- |
-| **SoC / Clocks / Bus** | Qualcomm SM8635 (`cliffs`) | ✅ Working | GCC, RPMh, TLMM, IOMMU, UFS deep sleep (`spm_lvl=5` / `rpm_lvl=5`), 3-cluster CPU passive thermal throttling (`75/78°C` `cpufreq` cooling maps) & `zstd` ZRAM |
+| **SoC / Clocks / Bus** | Qualcomm SM8635 (`cliffs`) | ✅ Working | GCC, RPMh, TLMM, IOMMU, UFS deep sleep (`spm_lvl=5` / `rpm_lvl=5`), 3-cluster CPU passive thermal throttling (`75/78°C` `cpufreq` cooling maps) `zstd` ZRAM, and automatic bootloader FDT memory inheritance (single image for 8G/12G/16G SKUs) |
 | **Display** | 3200×2136 (3:2) @ 120Hz Dual-DSI DSC 1.1 | ✅ Working | 4nm PHY sync, dual KTZ8866 backlights, Tianma / CSOT panel detected at boot |
 | **GPU** | Adreno 735 (`gen71100`) | ✅ Working | Mesa Freedreno + Vulkan (`vulkan-freedreno`), smooth KDE 6 Wayland |
 | **Touchscreen** | Novatek NT36532 (SPI TDDI) | ✅ Working | Multi-touch, normal blank/resume recovery |
@@ -114,7 +114,7 @@ For complete step-by-step instructions covering firmware extraction, mainline ke
 │   ├── images/                           # Documentation screenshots
 │   └── device-info/                      # Stock 6.1 kernel config reference
 ├── kernel/                               # Mainline Linux 7.4-rc3 kernel build & patch series
-│   ├── patches/                          # 39 mainline Linux 7.4-rc3 patches (0001..0039)
+│   ├── patches/                          # 40 mainline Linux 7.4-rc3 patches (0001..0040)
 │   ├── Dockerfile                        # Native ARM64 GCC build container
 │   ├── build_kernel.sh                   # Kernel build helper
 │   ├── build_initramfs.sh                # Minimal initramfs builder
