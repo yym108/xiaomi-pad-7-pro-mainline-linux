@@ -15,6 +15,7 @@
 > **HyperOS 3 固件基线与接口化说明**：
 > - **固件基线（HyperOS 3）**：本仓库内核补丁、DTS 与全套闭源固件提取（TrustZone / ADSP / Vendor / 传感器 / 快充 / 触控笔反充）均基于 **HyperOS 3** 原厂底层开发与验证。若已部署 A/B 双系统，**请关闭系统自动更新且不要直接升级至 HyperOS 4**：一方面 Android A/B 无缝 OTA 会直接覆写 `Slot B` 清除 Linux 启动分区，另一方面跨大版本固件及防回滚（ARB）变动可能导致 PSCI、ADSP 传感器或小米 OEM 供电/反充协议不兼容。
 > - **后续功能仅留接口、不保证提供预制 UI**：桌面审美与主题方案因人而异，后续版本新增或迭代的硬件控制与系统适配功能将**以标准底层接口为主**（本地 HTTP/JSON API、CLI 命令、D-Bus / sysfs / systemd 服务），**可能不再推送或维护预制好的图形 UI / 面板小组件**，便于你按需接入任意桌面环境或第三方主题面板。
+> - **独立硬件规格库**：[`xiaomi-pad-7-pro-hardware`](https://github.com/yym108/xiaomi-pad-7-pro-hardware)（MIT / CC BY 4.0，收录本机已实机验证的内存/MMIO/总线/GPIO/外设拓扑、PMIC/SDAM 重启寄存器、67W 旁路供电与无线反充协议，不含内核驱动源码）
 
 ---
 
@@ -65,7 +66,7 @@
 | **ADSP 传感器** | `lsm6dso` 加速度 / `stk3bcx` 光感 / `qmc6308` 磁力计 | ✅ 正常 | 补丁版 `hexagonrpcd`（休眠自动重启）+ `iio-sensor-proxy`；状态栏小组件集成旋转锁、平滑自动亮度（兼容 KDE `DimDisplay` 防卡暗）、环境键盘背光、动态息屏时长及「☕ 后台保活（息屏不休眠）」开关 |
 | **USB-C / 视频输出** | QMP PHY + WCD9395 USBSS | ✅ 正常 | USB3、USB 调试网卡（`172.16.42.1`）、`ttyGS0` 串口、DP0 AltMode |
 | **视频硬解 / 编码** | Qualcomm Iris VPU 3.3 (2-pipe) | ✅ 正常 | V4L2 M2M + `qcom-va-driver` VA-API 零拷贝（4K60 H.264/HEVC 8&10-bit/VP9/AV1 ~135–198 FPS，1080p60 硬编 ~345 FPS） |
-| **电池 / 供电** | `qcom-battmgr` / PMIC GLINK | ✅ 正常 | 电量计、USB/无线电源状态、已修充电电流符号（KDE 充电图标正常）；自动解锁**小米原厂 67W `PD_PPS` + 双电荷泵快充**（`apdo_max=67W`、`icl=6.10A`，亮屏实测 **28%→100% 耗时 58 分钟** / `Full` 62.9 分钟，低电量峰值净充 **`+35.92W`** / `9.10A`，全程电池最高仅 **`37.2°C`**，非小米头自动回落 24W 标准 PD）；已实测**空电自动关机 → 红灯预充 → ABL 慢充抬压 → 自动开机进 Linux 并秒握 67W 快充**无损恢复 |
+| **电池 / 供电** | `qcom-battmgr` / PMIC GLINK | ✅ 正常 | 电量计、USB/无线电源状态、已修充电电流符号（KDE 充电图标正常）；自动解锁**小米原厂 67W `PD_PPS` + 双电荷泵快充**（`apdo_max=67W`、`icl=6.10A`，亮屏实测 **28%→100% 耗时 58 分钟** / `Full` 62.9 分钟，低电量峰值净充 **`+35.92W`** / `9.10A`，全程电池最高仅 **`37.2°C`**，非小米头自动回落 24W 标准 PD）；已实测**空电自动关机 → 红灯预充 → ABL 慢充抬压 → 自动开机进 Linux 并秒握 67W 快充**无损恢复；已开放硬件旁路供电开关接口（`muyu-power-mode.py bypass on|off|toggle` / `127.0.0.1:18732/bypass_charging?v=on|off|toggle`，底层锁定 `thermal_level=15` 退出电荷泵由 PMIC Buck 直供整机，不预制 UI，便于按需接入自定义策略） |
 | **侧边电源键指纹** | FPC 电容指纹 + QTEE `fpcmuy` TA | ⚠️ 实验性（尚不稳定） | 已打通 `vreg_l15b_3p3` + `GPIO 55/117` + KeyMint/Gatekeeper HAT 录入、加密模板持久化与原生 `net.reactivated.Fprint` D-Bus 守护进程（[`userspace/muyu-fprintd/`](userspace/muyu-fprintd/)），可配合 KDE 6 锁屏与 `sudo` 使用，但目前尚不稳定，建议保留密码兜底 |
 | **线性马达** | — | ⏳ 未适配 | 线性马达暂未点亮 |
 | **红外遥控** | — | ⏳ 未适配 | 不是真有人用平板红外遥控吗 😂 |

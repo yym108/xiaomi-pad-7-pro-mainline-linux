@@ -17,6 +17,7 @@ Usage:
   muyu-power-mode.py save|balance|perf|cycle|status
   muyu-power-mode.py touch on|off|toggle
   muyu-power-mode.py touch-auto on|off|toggle
+  muyu-power-mode.py bypass on|off|toggle
 """
 
 import atexit
@@ -108,6 +109,8 @@ auto_brightness = False
 auto_kbd_backlight = False
 keep_awake = False
 _keep_awake_proc: subprocess.Popen | None = None
+BYPASS_THERMAL_LEVEL = 15
+bypass_charging = False
 last_als_lux: float | None = None
 _last_touch_switch = 0.0
 _last_user_input_ts = 0.0
@@ -310,6 +313,38 @@ def _cleanup_keep_awake() -> None:
     _keep_awake_proc = None
 
 
+def _compute_thermal_target(temp_c: float, prev_lvl: int | None) -> int:
+    target = prev_lvl if prev_lvl is not None else 0
+    if temp_c >= 43.0:
+        return 6
+    if temp_c >= 41.0:
+        return max(target, 3)
+    if temp_c <= 38.0:
+        return 0
+    return target
+
+
+def set_bypass_charging_locked(enabled: bool) -> None:
+    """Toggle hardware bypass charging via PMIC GLINK thermal_level=15 (FCC=0, buck powers Vsys)."""
+    global bypass_charging
+    bypass_charging = bool(enabled)
+    therm_node = PMIC_OEM_BASE / "thermal_level"
+    if therm_node.exists() and read_int(USB_BASE / "online", 0) == 1:
+        if bypass_charging:
+            _write_sysfs(therm_node, str(BYPASS_THERMAL_LEVEL))
+        else:
+            temp_c = read_int(BAT_BASE / "temp", 0) / 10.0
+            _write_sysfs(therm_node, str(_compute_thermal_target(temp_c, 0)))
+    print(f"[power-mode] bypass_charging={bypass_charging}", flush=True)
+
+
+def _cleanup_bypass_charging() -> None:
+    if bypass_charging:
+        therm_node = PMIC_OEM_BASE / "thermal_level"
+        if therm_node.exists():
+            _write_sysfs(therm_node, "0")
+
+
 def apply_powerdevil_display_timeouts(mode: str) -> None:
     """Sync KDE PowerDevil dim & turn-off display idle timeouts with current power mode."""
     dim_sec, off_sec = DISPLAY_TIMEOUTS.get(mode, (240, 300))
@@ -496,6 +531,12 @@ def get_status_locked() -> dict:
         "auto_brightness": auto_brightness,
         "auto_kbd_backlight": auto_kbd_backlight,
         "keep_awake": bool(keep_awake and _keep_awake_proc is not None and _keep_awake_proc.poll() is None),
+        "bypass_charging": bypass_charging,
+        "bypass_active": bool(
+            bypass_charging
+            and read_int(USB_BASE / "online", 0) == 1
+            and read_int(PMIC_OEM_BASE / "thermal_level", 0) == BYPASS_THERMAL_LEVEL
+        ),
         "als_lux": round(last_als_lux, 1) if last_als_lux is not None else None,
     }
 
@@ -723,6 +764,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(get_status_locked())
             return
 
+        if p.path in ("/bypass_charging", "/bypass"):
+            with lock:
+                if v in ("on", "1", "true"):
+                    set_bypass_charging_locked(True)
+                elif v in ("off", "0", "false"):
+                    set_bypass_charging_locked(False)
+                elif v == "toggle":
+                    set_bypass_charging_locked(not bypass_charging)
+                else:
+                    self._send_json({"error": "invalid value"}, 400)
+                    return
+                self._send_json(get_status_locked())
+            return
+
         self._send_json({"error": "not found"}, 404)
 
     def do_POST(self):
@@ -748,9 +803,11 @@ def cli_main(argv: list[str]) -> int:
             url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/auto_kbd_backlight?v={argv[1]}"
         elif arg == "keep-awake" and len(argv) >= 2:
             url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/keep_awake?v={argv[1]}"
+        elif arg in ("bypass", "bypass-charging") and len(argv) >= 2:
+            url = f"http://{LISTEN_HOST}:{LISTEN_PORT}/bypass_charging?v={argv[1]}"
         else:
             print(
-                "Usage: muyu-power [save|balance|perf|cycle|status | touch|touch-auto|rotation-lock|auto-brightness|kbd-auto|keep-awake on|off|toggle]",
+                "Usage: muyu-power [save|balance|perf|cycle|status | touch|touch-auto|rotation-lock|auto-brightness|kbd-auto|keep-awake|bypass on|off|toggle]",
                 file=sys.stderr,
             )
             return 2
@@ -763,6 +820,7 @@ def cli_main(argv: list[str]) -> int:
             f"auto_bri={'on' if d['auto_brightness'] else 'off'} "
             f"kbd_auto={'on' if d['auto_kbd_backlight'] else 'off'} "
             f"keep_awake={'on' if d.get('keep_awake') else 'off'} "
+            f"bypass={'on' if d.get('bypass_charging') else 'off'}{'(active)' if d.get('bypass_active') else ''} "
             f"pwr={d['bat_watts']}W cpu={d['cpu_pct']}% soc={d['cpu_temp_c']}C"
         )
         return 0
@@ -937,23 +995,32 @@ def charging_manager_loop() -> None:
                                     print(f"[chg-mgr] Post-pulse ICL={new_icl/1e6:.2f}A", flush=True)
                         unlocked_this_plug = True
 
-            # 3. Battery thermal closed-loop guard (hysteresis)
+            # 3. Hardware bypass override & battery thermal closed-loop guard
             if therm_node.exists() and online == 1:
-                temp_c = read_int(BAT_BASE / "temp", 0) / 10.0
-                target_lvl = last_therm_lvl if last_therm_lvl is not None else 0
-                if temp_c >= 43.0:
-                    target_lvl = 6
-                elif temp_c >= 41.0:
-                    target_lvl = max(target_lvl, 3)
-                elif temp_c <= 38.0:
-                    target_lvl = 0
-                if target_lvl != last_therm_lvl:
-                    if _write_sysfs(therm_node, str(target_lvl)):
-                        print(
-                            f"[chg-mgr] Battery temp={temp_c:.1f}C -> thermal_level={target_lvl}",
-                            flush=True,
-                        )
-                        last_therm_lvl = target_lvl
+                with lock:
+                    bypass_en = bypass_charging
+                if bypass_en:
+                    cur_lvl = read_int(therm_node, -1)
+                    if cur_lvl != BYPASS_THERMAL_LEVEL:
+                        if _write_sysfs(therm_node, str(BYPASS_THERMAL_LEVEL)):
+                            print(
+                                f"[chg-mgr] Bypass charging active -> thermal_level={BYPASS_THERMAL_LEVEL}",
+                                flush=True,
+                            )
+                    last_therm_lvl = BYPASS_THERMAL_LEVEL
+                else:
+                    temp_c = read_int(BAT_BASE / "temp", 0) / 10.0
+                    prev_norm = None if last_therm_lvl == BYPASS_THERMAL_LEVEL else last_therm_lvl
+                    target_lvl = _compute_thermal_target(temp_c, prev_norm)
+                    if target_lvl != last_therm_lvl or read_int(therm_node, -1) == BYPASS_THERMAL_LEVEL:
+                        if _write_sysfs(therm_node, str(target_lvl)):
+                            print(
+                                f"[chg-mgr] Battery temp={temp_c:.1f}C -> thermal_level={target_lvl}",
+                                flush=True,
+                            )
+                            last_therm_lvl = target_lvl
+            elif online == 0:
+                last_therm_lvl = None
         except Exception:
             pass
 
@@ -1507,6 +1574,7 @@ def main() -> None:
         sys.exit(cli_main(sys.argv[1:]))
 
     atexit.register(_cleanup_keep_awake)
+    atexit.register(_cleanup_bypass_charging)
     signal.signal(signal.SIGTERM, lambda _s, _f: (_cleanup_keep_awake(), sys.exit(0)))
 
     with lock:
